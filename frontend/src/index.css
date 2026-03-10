@@ -1,0 +1,249 @@
+@import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Manrope:wght@400;500;600;700&display=swap');
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+    :root {
+        --background: 0 0% 2%;
+        --background-paper: 0 0% 4%;
+        --background-subtle: 0 0% 7%;
+        --foreground: 0 0% 90%;
+        --foreground-muted: 240 4% 63%;
+        
+        --card: 0 0% 4%;
+        --card-foreground: 0 0% 90%;
+        --popover: 0 0% 4%;
+        --popover-foreground: 0 0% 90%;
+        
+        --primary: 153 100% 50%;
+        --primary-foreground: 0 0% 0%;
+        --secondary: 345 100% 50%;
+        --secondary-foreground: 0 0% 100%;
+        
+        --muted: 240 4% 16%;
+        --muted-foreground: 240 4% 63%;
+        
+        --accent: 211 100% 50%;
+        --accent-foreground: 0 0% 100%;
+        
+        --destructive: 345 100% 50%;
+        --destructive-foreground: 0 0% 100%;
+        
+        --success: 153 100% 50%;
+        --warning: 51 100% 50%;
+        --info: 211 100% 50%;
+        
+        --border: 240 4% 16%;
+        --border-active: 240 4% 25%;
+        --border-highlight: 153 100% 50%;
+        
+        --input: 240 4% 16%;
+        --ring: 153 100% 50%;
+        
+        --radius: 0.125rem;
+        
+        --chart-up: 153 100% 50%;
+        --chart-down: 345 100% 50%;
+        --chart-1: 153 100% 50%;
+        --chart-2: 345 100% 50%;
+        --chart-3: 211 100% 50%;
+        --chart-4: 51 100% 50%;
+        --chart-5: 280 100% 50%;
+    }
+}
+
+@layer base {
+    * {
+        @apply border-border;
+    }
+    
+    body {
+        @apply bg-[#050505] text-foreground font-sans antialiased;
+        font-family: 'Manrope', sans-serif;
+    }
+    
+    h1, h2, h3, h4, h5, h6, .font-mono {
+        font-family: 'JetBrains Mono', monospace;
+    }
+    
+    /* Custom scrollbar */
+    ::-webkit-scrollbar {
+        width: 6px;
+        height: 6px;
+    }
+    
+    ::-webkit-scrollbar-track {
+        background: #0a0a0a;
+    }
+    
+    ::-webkit-scrollbar-thumb {
+        background: #27272a;
+        border-radius: 0;
+    }
+    
+    ::-webkit-scrollbar-thumb:hover {
+        background: #3f3f46;
+    }
+}
+
+@layer components {
+    /* Glow effects */
+    .glow-green {
+        box-shadow: 0 0 20px rgba(0, 255, 148, 0.15);
+    }
+    
+    .glow-red {
+        box-shadow: 0 0 20px rgba(255, 0, 85, 0.15);
+    }
+    
+    .glow-blue {
+        box-shadow: 0 0 20px rgba(0, 122, 255, 0.15);
+    }
+    
+    /* Tracing beam border effect */
+    .tracing-beam {
+        position: relative;
+    }
+    
+    .tracing-beam::before {
+        content: '';
+        position: absolute;
+        inset: 0;
+        border: 1px solid transparent;
+        background: linear-gradient(90deg, transparent, #00FF94, transparent) border-box;
+        -webkit-mask: linear-gradient(#fff 0 0) padding-box, linear-gradient(#fff 0 0);
+        -webkit-mask-composite: xor;
+        mask-composite: exclude;
+        animation: trace 3s linear infinite;
+    }
+    
+    @keyframes trace {
+        0% { background-position: -200% 0; }
+        100% { background-position: 200% 0; }
+    }
+    
+    /* Data tick animation */
+    .tick-up {
+        animation: tickUp 0.3s ease-out;
+    }
+    
+    .tick-down {
+        animation: tickDown 0.3s ease-out;
+    }
+    
+    @keyframes tickUp {
+        0% { color: inherit; }
+        50% { color: #00FF94; }
+        100% { color: inherit; }
+    }
+    
+    @keyframes tickDown {
+        0% { color: inherit; }
+        50% { color: #FF0055; }
+        100% { color: inherit; }
+    }
+    
+    /* Noise texture overlay */
+    .noise-overlay {
+        position: relative;
+    }
+    
+    .noise-overlay::after {
+        content: '';
+        position: absolute;
+        inset: 0;
+        background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noiseFilter'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noiseFilter)'/%3E%3C/svg%3E");
+        opacity: 0.03;
+        pointer-events: none;
+    }
+    
+    /* Card base styles */
+    .smi-card {
+        @apply bg-[#0a0a0a] border border-[#27272a] relative overflow-hidden;
+        @apply hover:border-white/20 transition-colors duration-300;
+    }
+    
+    /* Button styles */
+    .smi-btn-primary {
+        @apply bg-[#00FF94] text-black font-bold uppercase tracking-widest;
+        @apply hover:bg-white hover:shadow-[0_0_15px_rgba(0,255,148,0.5)];
+        @apply transition-all duration-200 rounded-none h-10 px-6;
+    }
+    
+    .smi-btn-secondary {
+        @apply bg-transparent border border-white/20 text-white;
+        @apply hover:border-[#00FF94] hover:text-[#00FF94];
+        @apply transition-colors duration-200 rounded-none h-10 px-6;
+    }
+    
+    /* Input styles */
+    .smi-input {
+        @apply bg-[#121212] border-[#27272a] focus:border-[#00FF94] focus:ring-1 focus:ring-[#00FF94];
+        @apply rounded-none h-10 font-mono text-sm;
+    }
+    
+    /* Loading animation */
+    .loading-cursor::after {
+        content: '_';
+        animation: blink 1s step-end infinite;
+    }
+    
+    @keyframes blink {
+        0%, 100% { opacity: 1; }
+        50% { opacity: 0; }
+    }
+    
+    /* Metric value styling */
+    .metric-value {
+        @apply font-mono text-right tabular-nums;
+    }
+    
+    /* Status indicators */
+    .status-bullish {
+        @apply text-[#00FF94];
+    }
+    
+    .status-bearish {
+        @apply text-[#FF0055];
+    }
+    
+    .status-neutral {
+        @apply text-[#A1A1AA];
+    }
+}
+
+@layer utilities {
+    /* Animation delays */
+    .animation-delay-100 { animation-delay: 100ms; }
+    .animation-delay-200 { animation-delay: 200ms; }
+    .animation-delay-300 { animation-delay: 300ms; }
+    .animation-delay-400 { animation-delay: 400ms; }
+    .animation-delay-500 { animation-delay: 500ms; }
+    
+    /* Fade in animation */
+    .animate-fade-in {
+        animation: fadeIn 0.5s ease-out forwards;
+    }
+    
+    @keyframes fadeIn {
+        from { opacity: 0; transform: translateY(10px); }
+        to { opacity: 1; transform: translateY(0); }
+    }
+    
+    /* Slide in animation */
+    .animate-slide-in {
+        animation: slideIn 0.3s ease-out forwards;
+    }
+    
+    @keyframes slideIn {
+        from { opacity: 0; transform: translateX(-10px); }
+        to { opacity: 1; transform: translateX(0); }
+    }
+}
+
+/* Debug wrapper support */
+[data-debug-wrapper="true"] {
+    display: contents !important;
+}

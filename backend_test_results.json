@@ -1,0 +1,35 @@
+{
+  "timestamp": "2026-03-10T00:27:51.760958",
+  "tests_run": 7,
+  "tests_passed": 4,
+  "success_rate": 57.14285714285714,
+  "failed_tests": [
+    {
+      "test": "Market Data",
+      "endpoint": "market/BTCUSDT",
+      "issue": "HTTP 404",
+      "expected": "HTTP 200",
+      "actual": "HTTP 404"
+    },
+    {
+      "test": "Fear & Greed Index",
+      "endpoint": "fear-greed",
+      "issue": "HTTP 404",
+      "expected": "HTTP 200",
+      "actual": "HTTP 404"
+    },
+    {
+      "test": "Account Status",
+      "endpoint": "account",
+      "issue": "HTTP 404",
+      "expected": "HTTP 200",
+      "actual": "HTTP 404"
+    }
+  ],
+  "passed_tests": [
+    "War Room - Edge Audit (>= 1300 configs)",
+    "Safety Verification - All Systems Compliant",
+    "Equity Curve - Structure with is_baseline",
+    "Kill-Switch Status - 3% threshold"
+  ]
+}
