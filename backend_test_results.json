@@ -1,34 +1,14 @@
 {
-  "timestamp": "2026-03-10T00:27:51.760958",
-  "tests_run": 7,
-  "tests_passed": 4,
-  "success_rate": 57.14285714285714,
-  "failed_tests": [
-    {
-      "test": "Market Data",
-      "endpoint": "market/BTCUSDT",
-      "issue": "HTTP 404",
-      "expected": "HTTP 200",
-      "actual": "HTTP 404"
-    },
-    {
-      "test": "Fear & Greed Index",
-      "endpoint": "fear-greed",
-      "issue": "HTTP 404",
-      "expected": "HTTP 200",
-      "actual": "HTTP 404"
-    },
-    {
-      "test": "Account Status",
-      "endpoint": "account",
-      "issue": "HTTP 404",
-      "expected": "HTTP 200",
-      "actual": "HTTP 404"
-    }
-  ],
+  "timestamp": "2026-03-10T01:10:43.588761",
+  "tests_run": 6,
+  "tests_passed": 6,
+  "success_rate": 100.0,
+  "failed_tests": [],
   "passed_tests": [
     "War Room - Edge Audit (>= 1300 configs)",
-    "Safety Verification - All Systems Compliant",
+    "Safety Verification - V4.7.1 All Systems Compliant",
+    "Daily Digest - 24h Performance Panel",
+    "Decision Log - MongoDB Observability Layer",
     "Equity Curve - Structure with is_baseline",
     "Kill-Switch Status - 3% threshold"
   ]

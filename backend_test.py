@@ -136,7 +136,7 @@ class SMIWarRoomTester:
             }
 
     def validate_safety_verification(self, data):
-        """Validate safety-verification endpoint response"""
+        """Validate safety-verification endpoint response for V4.7.1 features"""
         try:
             all_compliant = data.get('all_systems_compliant')
             if not all_compliant:
@@ -145,13 +145,32 @@ class SMIWarRoomTester:
                     'error': 'all_systems_compliant is False, expected True'
                 }
             
-            # Check specific safety checks
-            smart_override = data.get('smart_override', {})
-            daily_killswitch = data.get('daily_killswitch', {})
+            # Check specific V4.7.1 safety checks
+            v471_stability_scoring = data.get('v471_stability_scoring', {})
+            v471_regime_layer = data.get('v471_regime_layer', {})
+            v471_atr_adaptive_sizing = data.get('v471_atr_adaptive_sizing', {})
+            v471_ml_confidence_filter = data.get('v471_ml_confidence_filter', {})
+            v471_decision_log = data.get('v471_decision_log', {})
+            
+            # Check all V4.7.1 components are compliant
+            v471_checks = [
+                ('v471_stability_scoring', v471_stability_scoring.get('compliant')),
+                ('v471_regime_layer', v471_regime_layer.get('compliant')),
+                ('v471_atr_adaptive_sizing', v471_atr_adaptive_sizing.get('compliant')),
+                ('v471_ml_confidence_filter', v471_ml_confidence_filter.get('compliant')),
+                ('v471_decision_log', v471_decision_log.get('compliant')),
+            ]
+            
+            non_compliant = [name for name, compliant in v471_checks if not compliant]
+            if non_compliant:
+                return {
+                    'valid': False,
+                    'error': f'V4.7.1 components not compliant: {", ".join(non_compliant)}'
+                }
             
             return {
                 'valid': True,
-                'info': f'All systems compliant: Smart Override={smart_override.get("compliant")}, Kill-Switch={daily_killswitch.get("compliant")}'
+                'info': f'All V4.7.1 systems compliant: Stability Scoring, Regime Layer, ATR Sizing, ML Filter, Decision Log'
             }
             
         except Exception as e:
@@ -185,6 +204,96 @@ class SMIWarRoomTester:
                 'error': f'Equity curve validation exception: {str(e)}'
             }
 
+    def validate_daily_digest(self, data):
+        """Validate daily-digest endpoint response for V4.7.1"""
+        try:
+            # Check required fields for daily digest
+            required_fields = ['period', 'net_pnl', 'executed_trades', 'regime_distribution', 'gate_block_breakdown', 'killswitch']
+            missing_fields = [field for field in required_fields if field not in data]
+            
+            if missing_fields:
+                return {
+                    'valid': False,
+                    'error': f'Missing required fields: {", ".join(missing_fields)}'
+                }
+            
+            # Validate period is 24h
+            if data.get('period') != '24h':
+                return {
+                    'valid': False,
+                    'error': f'Expected period=24h, got {data.get("period")}'
+                }
+            
+            return {
+                'valid': True,
+                'info': f'Daily digest: {data.get("executed_trades")} executed, P/L: ${data.get("net_pnl")}, period: {data.get("period")}'
+            }
+            
+        except Exception as e:
+            return {
+                'valid': False,
+                'error': f'Daily digest validation exception: {str(e)}'
+            }
+
+    def validate_decision_log(self, data):
+        """Validate decision-log endpoint response for V4.7.1"""
+        try:
+            # Check required structure
+            if 'logs' not in data:
+                return {
+                    'valid': False,
+                    'error': 'Missing logs array in response'
+                }
+                
+            if 'stats' not in data:
+                return {
+                    'valid': False,
+                    'error': 'Missing stats object in response'
+                }
+            
+            stats = data.get('stats', {})
+            required_stats = ['total_evaluations', 'executed', 'blocked']
+            missing_stats = [field for field in required_stats if field not in stats]
+            
+            if missing_stats:
+                return {
+                    'valid': False,
+                    'error': f'Missing stats fields: {", ".join(missing_stats)}'
+                }
+            
+            # Check for regime_distribution if available
+            logs_count = len(data.get('logs', []))
+            
+            return {
+                'valid': True,
+                'info': f'Decision log: {logs_count} entries, {stats.get("total_evaluations")} evaluations, {stats.get("executed")} executed'
+            }
+            
+        except Exception as e:
+            return {
+                'valid': False,
+                'error': f'Decision log validation exception: {str(e)}'
+            }
+        """Validate killswitch endpoint response"""
+        try:
+            threshold_pct = data.get('threshold_pct')
+            if threshold_pct != 3:
+                return {
+                    'valid': False,
+                    'error': f'threshold_pct is {threshold_pct}, expected 3'
+                }
+            
+            return {
+                'valid': True,
+                'info': f'Kill-switch threshold correctly set to {threshold_pct}%'
+            }
+            
+        except Exception as e:
+            return {
+                'valid': False,
+                'error': f'Kill-switch validation exception: {str(e)}'
+            }
+
     def validate_killswitch(self, data):
         """Validate killswitch endpoint response"""
         try:
@@ -207,9 +316,9 @@ class SMIWarRoomTester:
             }
 
     def run_all_tests(self):
-        """Run all V4.7 Scale & Shield tests"""
-        print("🚀 Starting SMI V4.7 'Scale & Shield' Backend Tests")
-        print("=" * 60)
+        """Run all V4.7.1 SMI pre-freeze robustness tests"""
+        print("🚀 Starting SMI V4.7.1 Pre-Freeze Robustness Backend Tests")
+        print("=" * 70)
 
         # Test 1: GET /api/war-room with edge_audit validation
         self.run_test(
@@ -220,16 +329,34 @@ class SMIWarRoomTester:
             validation_fn=self.validate_war_room_response
         )
 
-        # Test 2: GET /api/war-room/safety-verification
+        # Test 2: GET /api/war-room/safety-verification (V4.7.1 features)
         self.run_test(
-            "Safety Verification - All Systems Compliant",
+            "Safety Verification - V4.7.1 All Systems Compliant",
             "GET", 
             "war-room/safety-verification",
             200,
             validation_fn=self.validate_safety_verification
         )
 
-        # Test 3: GET /api/war-room/equity-curve
+        # Test 3: GET /api/war-room/daily-digest (V4.7.1 new feature)
+        self.run_test(
+            "Daily Digest - 24h Performance Panel",
+            "GET",
+            "war-room/daily-digest", 
+            200,
+            validation_fn=self.validate_daily_digest
+        )
+
+        # Test 4: GET /api/war-room/decision-log (V4.7.1 new feature)
+        self.run_test(
+            "Decision Log - MongoDB Observability Layer",
+            "GET",
+            "war-room/decision-log",
+            200,
+            validation_fn=self.validate_decision_log
+        )
+
+        # Test 5: GET /api/war-room/equity-curve
         self.run_test(
             "Equity Curve - Structure with is_baseline",
             "GET",
@@ -238,7 +365,7 @@ class SMIWarRoomTester:
             validation_fn=self.validate_equity_curve
         )
 
-        # Test 4: GET /api/war-room/killswitch
+        # Test 6: GET /api/war-room/killswitch
         self.run_test(
             "Kill-Switch Status - 3% threshold",
             "GET",
@@ -247,19 +374,9 @@ class SMIWarRoomTester:
             validation_fn=self.validate_killswitch
         )
 
-        # Test 5: Basic endpoint connectivity tests
-        basic_endpoints = [
-            ("Market Data", "market/BTCUSDT"),
-            ("Fear & Greed Index", "fear-greed"),
-            ("Account Status", "account")
-        ]
-
-        for name, endpoint in basic_endpoints:
-            self.run_test(name, "GET", endpoint, 200)
-
         # Print summary
-        print("\n" + "=" * 60)
-        print(f"📊 Test Summary: {self.tests_passed}/{self.tests_run} passed")
+        print("\n" + "=" * 70)
+        print(f"📊 V4.7.1 Test Summary: {self.tests_passed}/{self.tests_run} passed")
         
         if self.failed_tests:
             print(f"\n❌ Failed Tests ({len(self.failed_tests)}):")

@@ -447,6 +447,30 @@ function SafetyVerificationPanel({ safety }) {
       detail: "sig<=3.0: PF>1.7 + DD<15%",
       icon: Layers,
     },
+    {
+      label: "Stability Scoring",
+      status: safety.v471_stability_scoring?.compliant,
+      detail: "val_PF*(1-|train-val|)",
+      icon: Activity,
+    },
+    {
+      label: "Regime Layer",
+      status: safety.v471_regime_layer?.compliant,
+      detail: "T=norm|R=+1.5|HV=0.5x",
+      icon: BarChart3,
+    },
+    {
+      label: "ATR Sizing",
+      status: safety.v471_atr_adaptive_sizing?.compliant,
+      detail: "ATR>3%:0.7x|2-3%:0.85x",
+      icon: TrendingDown,
+    },
+    {
+      label: "ML Filter",
+      status: safety.v471_ml_confidence_filter?.compliant,
+      detail: safety.v471_ml_confidence_filter?.status || "STANDBY",
+      icon: Zap,
+    },
   ];
 
   return (
@@ -624,11 +648,165 @@ function EquityCurveChart({ equityCurve }) {
   );
 }
 
+/* ── V4.7.1: Daily Digest Panel ───────────────────────────── */
+function DailyDigestPanel({ digest }) {
+  if (!digest) return null;
+  const pnlColor = digest.net_pnl >= 0 ? "#00FF94" : "#FF0055";
+  return (
+    <div className="p-4 bg-[#0a0a0a] border border-[#1c1c1e] rounded-lg" data-testid="daily-digest-panel">
+      <h3 className="text-[10px] font-mono text-[#A1A1AA] uppercase tracking-wider mb-2.5 flex items-center gap-1.5">
+        <FileText className="h-3 w-3" /> Daily Digest (24h)
+      </h3>
+
+      {/* P&L Summary */}
+      <div className="flex items-center justify-between mb-2 pb-2 border-b border-[#1c1c1e]">
+        <span className="text-[10px] font-mono text-[#555]">NET P/L</span>
+        <span className="text-sm font-mono font-bold" style={{ color: pnlColor }}>
+          {digest.net_pnl >= 0 ? "+" : ""}${digest.net_pnl?.toFixed(2)}
+        </span>
+      </div>
+
+      <div className="grid grid-cols-2 gap-1.5 text-[9px] font-mono mb-2">
+        <div className="flex items-center justify-between">
+          <span className="text-[#555]">Executed</span>
+          <span className="text-[#00FF94] font-bold">{digest.executed_trades}</span>
+        </div>
+        <div className="flex items-center justify-between">
+          <span className="text-[#555]">Win Rate</span>
+          <span className="text-white font-bold">{digest.win_rate_24h}%</span>
+        </div>
+        <div className="flex items-center justify-between">
+          <span className="text-[#555]">Evaluated</span>
+          <span className="text-white">{digest.total_signals_evaluated}</span>
+        </div>
+        <div className="flex items-center justify-between">
+          <span className="text-[#555]">Blocked</span>
+          <span className="text-[#FF8C00]">{digest.signals_blocked}</span>
+        </div>
+      </div>
+
+      {/* Kill-switch status */}
+      <div className="flex items-center justify-between mb-2 text-[9px] font-mono">
+        <span className="text-[#555]">Kill-Switch</span>
+        {digest.killswitch?.locked ? (
+          <span className="text-[#FF0055] font-bold flex items-center gap-0.5"><Lock className="h-2.5 w-2.5" /> TRIGGERED</span>
+        ) : (
+          <span className="text-[#00FF94]">{digest.killswitch?.loss_pct?.toFixed(1)}% / {digest.killswitch?.threshold_pct}%</span>
+        )}
+      </div>
+
+      {/* Best/Worst */}
+      {digest.top_asset && (
+        <div className="flex items-center justify-between text-[9px] font-mono">
+          <span className="text-[#555]">Top Asset</span>
+          <span className="text-[#00FF94] font-bold">{digest.top_asset.symbol} +${digest.top_asset.pnl?.toFixed(2)}</span>
+        </div>
+      )}
+      {digest.worst_asset && digest.worst_asset.pnl < 0 && (
+        <div className="flex items-center justify-between text-[9px] font-mono">
+          <span className="text-[#555]">Worst Asset</span>
+          <span className="text-[#FF0055]">{digest.worst_asset.symbol} ${digest.worst_asset.pnl?.toFixed(2)}</span>
+        </div>
+      )}
+
+      {/* Regime Distribution */}
+      {digest.regime_distribution && Object.keys(digest.regime_distribution).length > 0 && (
+        <div className="mt-2 pt-2 border-t border-[#1c1c1e]">
+          <p className="text-[8px] font-mono text-[#555] mb-1">REGIME DISTRIBUTION</p>
+          <div className="flex flex-wrap gap-1.5">
+            {Object.entries(digest.regime_distribution).map(([regime, count]) => {
+              const colors = { TREND: "#00FF94", RANGE: "#FFD600", HIGH_VOLATILITY: "#FF8C00", LOW_VOLATILITY: "#00BFFF", UNKNOWN: "#555" };
+              return (
+                <span key={regime} className="px-1.5 py-0.5 rounded text-[8px] font-mono font-bold" style={{
+                  backgroundColor: `${colors[regime] || "#555"}10`, color: colors[regime] || "#555",
+                  border: `1px solid ${colors[regime] || "#555"}30`,
+                }}>{regime}: {count}</span>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* Gate Block Breakdown */}
+      {digest.gate_block_breakdown && Object.keys(digest.gate_block_breakdown).length > 0 && (
+        <div className="mt-2 pt-2 border-t border-[#1c1c1e]">
+          <p className="text-[8px] font-mono text-[#555] mb-1">BLOCK REASONS</p>
+          {Object.entries(digest.gate_block_breakdown).slice(0, 5).map(([reason, count]) => (
+            <div key={reason} className="flex items-center justify-between text-[8px] font-mono mb-0.5">
+              <span className="text-[#FF8C00] truncate max-w-[130px]">{reason}</span>
+              <span className="text-[#555]">{count}</span>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* ── V4.7.1: Decision Log Panel ───────────────────────────── */
+function DecisionLogPanel({ decisionLog }) {
+  if (!decisionLog) return null;
+  const stats = decisionLog.stats || {};
+  const logs = (decisionLog.logs || []).slice(0, 8);
+  return (
+    <div className="p-4 bg-[#0a0a0a] border border-[#1c1c1e] rounded-lg" data-testid="decision-log-panel">
+      <h3 className="text-[10px] font-mono text-[#A1A1AA] uppercase tracking-wider mb-2 flex items-center gap-1.5">
+        <Activity className="h-3 w-3" /> Decision Log
+        <span className="text-[#555] ml-auto">{stats.total_evaluations || 0} total</span>
+      </h3>
+
+      {/* Stats bar */}
+      <div className="flex items-center gap-3 mb-2 text-[9px] font-mono">
+        <span className="text-[#00FF94]">{stats.executed || 0} exec</span>
+        <span className="text-[#FF0055]">{stats.blocked || 0} blocked</span>
+        <span className="text-[#555]">{stats.execution_rate || 0}% rate</span>
+      </div>
+
+      {/* Recent entries */}
+      <div className="space-y-1">
+        {logs.map((log, i) => (
+          <div key={i} className="flex items-center gap-1.5 text-[8px] font-mono p-1 bg-[#111] rounded">
+            <span className={cn("w-1.5 h-1.5 rounded-full flex-shrink-0",
+              log.trade_action === "executed" ? "bg-[#00FF94]" : "bg-[#FF0055]"
+            )} />
+            <span className="text-white font-bold w-8">{(log.asset || "").replace("USDT","")}</span>
+            <span className="text-[#555] truncate flex-1">{log.block_reason || "passed"}</span>
+            <span className={cn("px-1 py-0.5 rounded-[2px] text-[7px]", {
+              "bg-[#00FF94]/10 text-[#00FF94]": log.detected_regime === "TREND",
+              "bg-[#FFD600]/10 text-[#FFD600]": log.detected_regime === "RANGE",
+              "bg-[#FF8C00]/10 text-[#FF8C00]": log.detected_regime === "HIGH_VOLATILITY",
+              "bg-[#00BFFF]/10 text-[#00BFFF]": log.detected_regime === "LOW_VOLATILITY",
+              "bg-[#555]/10 text-[#555]": !["TREND","RANGE","HIGH_VOLATILITY","LOW_VOLATILITY"].includes(log.detected_regime),
+            })}>{log.detected_regime?.slice(0, 5) || "?"}</span>
+            <span className="text-[#333]">{log.timestamp ? new Date(log.timestamp).toLocaleTimeString() : ""}</span>
+          </div>
+        ))}
+      </div>
+
+      {/* Regime distribution */}
+      {decisionLog.regime_distribution?.length > 0 && (
+        <div className="mt-2 pt-1.5 border-t border-[#1c1c1e] flex flex-wrap gap-1.5">
+          {decisionLog.regime_distribution.map(r => {
+            const colors = { TREND: "#00FF94", RANGE: "#FFD600", HIGH_VOLATILITY: "#FF8C00", LOW_VOLATILITY: "#00BFFF" };
+            return (
+              <span key={r.regime} className="text-[8px] font-mono" style={{ color: colors[r.regime] || "#555" }}>
+                {r.regime}: {r.count}
+              </span>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
 /* ── MAIN WAR ROOM COMPONENT ────────────────────────────── */
 export default function WarRoom() {
   const [data, setData] = useState(null);
   const [equityCurve, setEquityCurve] = useState(null);
   const [safety, setSafety] = useState(null);
+  const [dailyDigest, setDailyDigest] = useState(null);
+  const [decisionLog, setDecisionLog] = useState(null);
   const [loading, setLoading] = useState(true);
   const [wsConnected, setWsConnected] = useState(false);
   const [liveSignals, setLiveSignals] = useState([]);
@@ -641,7 +819,9 @@ export default function WarRoom() {
     const warP = axios.get(`${API}/war-room`).then(r => setData(r.data)).catch(() => {});
     const eqP = axios.get(`${API}/war-room/equity-curve`).then(r => setEquityCurve(r.data)).catch(() => {});
     const safeP = axios.get(`${API}/war-room/safety-verification`).then(r => setSafety(r.data)).catch(() => {});
-    await Promise.allSettled([warP, eqP, safeP]);
+    const digestP = axios.get(`${API}/war-room/daily-digest`).then(r => setDailyDigest(r.data)).catch(() => {});
+    const logP = axios.get(`${API}/war-room/decision-log?limit=20`).then(r => setDecisionLog(r.data)).catch(() => {});
+    await Promise.allSettled([warP, eqP, safeP, digestP, logP]);
     setLoading(false);
   }, []);
 
@@ -723,7 +903,7 @@ export default function WarRoom() {
                 War Room <span className="text-[10px] text-[#FF6B00] font-normal">V4.7</span>
                 <span className="text-[8px] text-[#555] font-normal ml-1">Scale &amp; Shield</span>
               </h1>
-              <p className="text-[10px] text-[#555] font-mono">ROBUST 3/3 + PF &gt; 1.7 | ATR x2.0 SL | 3% Kill-Switch | Equity Curve | Freq Boost</p>
+              <p className="text-[10px] text-[#555] font-mono">ROBUST 3/3 + Stability Score | ATR-Adaptive | Regime Layer | ML Filter | Decision Log</p>
             </div>
           </div>
           <div className="flex items-center gap-3">
@@ -846,8 +1026,10 @@ export default function WarRoom() {
 
         {/* Right Sidebar */}
         <div className="space-y-4">
+          <DailyDigestPanel digest={dailyDigest} />
           <GateStatusPanel btcRegime={data?.btc_regime} sentimentGate={data?.sentiment_gate} killswitch={data?.killswitch} />
           <SafetyVerificationPanel safety={safety} />
+          <DecisionLogPanel decisionLog={decisionLog} />
           <JournalPanel stats={data?.journal_stats} />
           <LiveSignalFeed signals={liveSignals} wsConnected={wsConnected} />
         </div>

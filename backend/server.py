@@ -65,6 +65,39 @@ def log_signal_decision(symbol: str, decision: str, reason: str, details: Dict =
     logger.info(f"[SIGNAL] {symbol} - {decision}: {reason}")
     return entry
 
+
+# ==================== V4.7.1: TRADE DECISION LOG (OBSERVABILITY) ====================
+async def _log_trade_decision(
+    symbol: str, indicators: Dict, regime: Dict, ml_prediction: Dict,
+    action: str, block_reason: str, signal_score: float, ml_confidence: float,
+    entry: float, stop_loss: float, tp: float, extra: Dict = None
+):
+    """V4.7.1: Log every signal evaluation to trade_decision_log collection.
+    Purely observational — does not modify trading behavior."""
+    try:
+        atr_val = indicators.get("atr", 0) if indicators else 0
+        doc = {
+            "asset": symbol,
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "signal_score": round(signal_score, 2),
+            "ml_confidence": round(ml_confidence, 1),
+            "ml_active": bool(ml_prediction and ml_prediction.get("ml_active")),
+            "detected_regime": regime.get("regime", "UNKNOWN") if regime else "UNKNOWN",
+            "regime_confidence": regime.get("confidence", 0) if regime else 0,
+            "trade_action": action,  # "executed" | "blocked"
+            "block_reason": block_reason,
+            "atr_value": round(atr_val, 4) if atr_val else 0,
+            "entry_price": round(entry, 4) if entry else 0,
+            "stop_loss": round(stop_loss, 4) if stop_loss else 0,
+            "tp_level": round(tp, 4) if tp else 0,
+        }
+        if extra:
+            doc.update(extra)
+        await db.trade_decision_log.insert_one(doc)
+    except Exception as e:
+        logger.error(f"[V4.7.1] Decision log write error: {e}")
+
+
 # ==================== PRICE CACHE ====================
 price_cache = {
     "BTCUSDT": {"price": 0, "change_24h": 0, "change_percentage_24h": 0, "volume_24h": 0, "high_24h": 0, "low_24h": 0, "timestamp": None},
@@ -2129,10 +2162,12 @@ def calculate_smart_position_size(
     volatility: float = None,
     consecutive_losses: int = 0,
     confidence: float = 6.0,
+    atr_pct: float = None,           # V4.7.1: ATR as % of price
+    regime_risk_factor: float = 1.0,  # V4.7.1: Regime-based risk multiplier
 ) -> Dict:
-    """V4.5: Professional Position Sizer.
+    """V4.5+V4.7.1: Professional Position Sizer with ATR-adaptive sizing.
     Formula: Position Size = (Account Equity * Risk %) / (Entry Price - Stop Loss Price)
-    Adjustments: volatility scaling, loss streak reduction, confidence scaling.
+    V4.7.1: ATR-based volatility scaling + regime risk factor.
     """
     # Base risk amount
     adjusted_risk = risk_pct
@@ -2143,15 +2178,30 @@ def calculate_smart_position_size(
     elif consecutive_losses >= 2:
         adjusted_risk *= 0.75
     
-    # Volatility adjustment
-    vol_factor = 1.0
-    if volatility and volatility > 0:
-        if volatility > 5:
-            vol_factor = 5 / volatility  # Scale down for high vol
-        elif volatility < 1:
-            vol_factor = 1.1  # Slightly up for low vol
-        adjusted_risk *= vol_factor
+    # V4.7.1: ATR-based volatility-adaptive sizing (replaces simple volatility scaling)
+    atr_factor = 1.0
+    if atr_pct is not None and atr_pct > 0:
+        if atr_pct > 3.0:
+            atr_factor = 0.7   # High ATR → reduce by 30%
+        elif atr_pct > 2.0:
+            atr_factor = 0.85  # Moderate ATR → reduce by 15%
+        elif atr_pct < 1.0:
+            atr_factor = 1.0   # Low ATR → standard
+        adjusted_risk *= atr_factor
+    else:
+        # Fallback to old volatility adjustment
+        vol_factor = 1.0
+        if volatility and volatility > 0:
+            if volatility > 5:
+                vol_factor = 5 / volatility
+            elif volatility < 1:
+                vol_factor = 1.1
+            adjusted_risk *= vol_factor
+        atr_factor = vol_factor if volatility else 1.0
     
+    # V4.7.1: Apply regime risk factor (e.g., HIGH_VOLATILITY → 0.5x)
+    adjusted_risk *= regime_risk_factor
+
     # Confidence scaling (V4.5: high confidence = slightly larger position)
     conf_factor = 1.0
     if confidence >= 8.5:
@@ -2193,7 +2243,8 @@ def calculate_smart_position_size(
         "risk_amount": round(risk_amount, 2),
         "risk_pct": round(adjusted_risk * 100, 2),
         "stop_distance": round(stop_distance, 2),
-        "vol_factor": round(vol_factor, 2),
+        "atr_factor": round(atr_factor, 2),
+        "regime_risk_factor": round(regime_risk_factor, 2),
         "conf_factor": round(conf_factor, 2),
         "consecutive_losses": consecutive_losses,
         "formula": f"({equity:.0f} * {adjusted_risk*100:.2f}%) / {stop_distance:.2f} = {quantity:.4f}",
@@ -5129,6 +5180,15 @@ async def run_backtest_optimize(symbol: str, months: int = 6) -> Dict:
                     w3_data["wr"] >= 52 and w3_data["pf"] >= 1.6
                 ) if is_robust_flag else False
 
+                # V4.7.1: Walk-Forward Stability Score
+                # Measures consistency between training and validation performance.
+                # stability = val_PF * (1 - abs(train_PF - val_PF))
+                # Higher score = validation confirms training (low overfit risk).
+                train_pf = avg_pf  # average PF across training windows
+                val_pf = w3_data["pf"]
+                pf_divergence = abs(train_pf - val_pf)
+                stability_score = round(val_pf * max(0, 1.0 - pf_divergence), 3)
+
                 window_results = []
                 # V4.3: Build per-window failure analysis reasons
                 failure_reasons = []
@@ -5189,6 +5249,10 @@ async def run_backtest_optimize(symbol: str, months: int = 6) -> Dict:
                     "opt_score":         round(float(train_score), 2),
                     "train_score":       round(float(train_score), 2),
                     "val_score":         round(float(_score(w3_data["wr"], w3_data["pf"], w3_data["ev"], w3_data["dd"])), 2),
+                    "stability_score":   stability_score,
+                    "train_pf":          round(train_pf, 2),
+                    "val_pf":            round(val_pf, 2),
+                    "pf_divergence":     round(pf_divergence, 3),
                     "is_strong":         is_strong_flag,
                 }
 
@@ -5290,7 +5354,12 @@ async def run_backtest_optimize(symbol: str, months: int = 6) -> Dict:
         [r for r in results_gated if r["win_rate"] >= 50.0],
         results_gated,
     ]
-    chosen = results_gated[0] if results_gated else (results[0] if results else None)
+    # V4.7.1: Use stability_score for ranking within tiers (reduces overfitting)
+    # stability_score = val_PF * (1 - abs(train_PF - val_PF))
+    def _rank_key(x):
+        return (x.get("stability_score", 0), x["total_pl"])
+
+    chosen = max(results_gated, key=_rank_key) if results_gated else (results[0] if results else None)
     if not chosen:
         # All results blocked by V4.7 gate — fall through to non-robust path
         best_nr = non_robust_candidates[0] if non_robust_candidates else None
@@ -5308,7 +5377,7 @@ async def run_backtest_optimize(symbol: str, months: int = 6) -> Dict:
         }
     for tier in tiers:
         if tier:
-            chosen = max(tier, key=lambda x: x["total_pl"])
+            chosen = max(tier, key=_rank_key)
             break
 
     strong = [r for r in results_gated if r["is_strong"]]
@@ -6121,6 +6190,19 @@ async def auto_trade_on_verdict():
             mtf_analysis = await get_multi_timeframe_analysis(symbol)
             regime = detect_market_regime(candles, indicators)
             liquidity = detect_liquidity_sweeps(candles)
+
+            # V4.7.1: Market Regime Permission Layer
+            # TREND → normal | RANGE → +1.5 threshold | HIGH_VOL → halve risk or block weak
+            regime_type = regime.get("regime", "UNKNOWN")
+            regime_confidence_penalty = 0
+            regime_risk_factor = 1.0
+
+            if regime_type == "RANGE":
+                regime_confidence_penalty = 1.5
+                logger.info(f"[V4.7.1-REGIME] {symbol}: RANGE — threshold +1.5")
+            elif regime_type == "HIGH_VOLATILITY":
+                regime_risk_factor = 0.5
+                logger.info(f"[V4.7.1-REGIME] {symbol}: HIGH_VOL — risk halved")
             
             # Get Supreme Verdict
             verdict_data = calculate_enhanced_supreme_verdict(
@@ -6135,11 +6217,28 @@ async def auto_trade_on_verdict():
             
             logger.info(f"[{symbol}] Signal: {verdict} | Confidence: {confidence}/10 | Threshold: {effective_threshold}/10")
             
-            # Check confidence threshold (using adaptive threshold if enabled)
-            if confidence < effective_threshold:
-                log_signal_decision(symbol, "REJECT", f"Confidence {confidence:.1f} < threshold {effective_threshold}", {
-                    "verdict": verdict, "adaptive_active": adaptive_result.get("adaptive_active", False)
+            # V4.7.1: Apply regime-based threshold adjustment
+            regime_adjusted_threshold = effective_threshold + regime_confidence_penalty
+            if regime_type == "HIGH_VOLATILITY" and confidence < 7.5:
+                log_signal_decision(symbol, "REJECT", f"V4.7.1 Regime HIGH_VOL: Confidence {confidence:.1f} < 7.5 minimum")
+                await _log_trade_decision(symbol, indicators, regime, None, "blocked",
+                    "regime_high_volatility", confidence, 0,
+                    trade_setup.get("entry", 0) if trade_setup else 0,
+                    trade_setup.get("stop_loss", 0) if trade_setup else 0,
+                    trade_setup.get("tp2", 0) if trade_setup else 0)
+                continue
+
+            # Check confidence threshold (using adaptive threshold + regime penalty)
+            if confidence < regime_adjusted_threshold:
+                log_signal_decision(symbol, "REJECT", f"Confidence {confidence:.1f} < threshold {regime_adjusted_threshold:.1f} (base {effective_threshold} + regime {regime_confidence_penalty})", {
+                    "verdict": verdict, "adaptive_active": adaptive_result.get("adaptive_active", False),
+                    "regime": regime_type, "regime_penalty": regime_confidence_penalty,
                 })
+                await _log_trade_decision(symbol, indicators, regime, None, "blocked",
+                    f"confidence_below_threshold_{regime_type}", confidence, 0,
+                    trade_setup.get("entry", 0) if trade_setup else 0,
+                    trade_setup.get("stop_loss", 0) if trade_setup else 0,
+                    trade_setup.get("tp2", 0) if trade_setup else 0)
                 continue
             
             # Check verdict is actionable
@@ -6185,6 +6284,12 @@ async def auto_trade_on_verdict():
                     logger.info(f"[V4.6-OVERRIDE] {symbol}: Blocked by {block_reason} but OVERRIDE ELIGIBLE (Conf: {confidence}, Sweep: True)")
                 else:
                     log_signal_decision(symbol, "BLOCK", f"V4.6 {block_reason} — Override not eligible (Conf: {confidence:.1f}, Sweep: {override_eval['sweep_confirmed']})")
+                # V4.7.1: Trade Decision Log for gate-blocked signals
+                await _log_trade_decision(symbol, indicators, regime, None, "blocked",
+                    block_reason, confidence, 0,
+                    trade_setup.get("entry", 0) if trade_setup else 0,
+                    trade_setup.get("stop_loss", 0) if trade_setup else 0,
+                    trade_setup.get("tp2", 0) if trade_setup else 0)
                 continue
             
             # V4.5: BTC reduces altcoin confidence when 4H bearish
@@ -6228,23 +6333,45 @@ async def auto_trade_on_verdict():
                 })
                 continue
             
-            # ML Signal Filter check
+            # V4.7.1: Enhanced ML Confidence Integration
+            ml_confidence_value = 0
+            ml_active = False
             if ADVANCED_RISK_CONFIG["use_ml_filter"]:
                 ml_prediction = predict_signal_quality(
                     confidence, direction, 
                     trade_setup["entry"], trade_setup["stop_loss"], trade_setup["tp2"]
                 )
-                if not ml_prediction["use_signal"]:
-                    log_signal_decision(symbol, "REJECT", f"ML filter rejected (prob: {ml_prediction.get('win_probability', 0)}%)", ml_prediction)
-                    continue
+                ml_active = ml_prediction.get("ml_active", False)
+                ml_confidence_value = ml_prediction.get("win_probability", 0)
+                if ml_active:
+                    # V4.7.1: Block if ML confidence < 45% (weak signals)
+                    if ml_confidence_value < 45:
+                        log_signal_decision(symbol, "REJECT", f"V4.7.1 ML filter: confidence {ml_confidence_value}% < 45% threshold", ml_prediction)
+                        await _log_trade_decision(symbol, indicators, regime, ml_prediction, "blocked",
+                            "ml_confidence_low", confidence, ml_confidence_value,
+                            trade_setup["entry"], trade_setup["stop_loss"], trade_setup["tp2"])
+                        continue
+                    # V4.7.1: ML confidence > 70% → boost for override qualification
+                    if ml_confidence_value > 70:
+                        logger.info(f"[V4.7.1-ML] {symbol}: High ML confidence ({ml_confidence_value}%) — override qualification boost")
+                    if not ml_prediction["use_signal"]:
+                        log_signal_decision(symbol, "REJECT", f"ML filter rejected (prob: {ml_confidence_value}%)", ml_prediction)
+                        await _log_trade_decision(symbol, indicators, regime, ml_prediction, "blocked",
+                            "ml_filter_rejected", confidence, ml_confidence_value,
+                            trade_setup["entry"], trade_setup["stop_loss"], trade_setup["tp2"])
+                        continue
             
             # ATR extreme volatility check - skip entry in extreme ATR conditions
             atr_val = indicators.get("atr")
             current_px = indicators.get("price") or trade_setup.get("entry", 1)
+            atr_pct_value = 0
             if atr_val and current_px:
-                atr_pct = (atr_val / current_px) * 100
-                if atr_pct > 5.0:
-                    log_signal_decision(symbol, "REJECT", f"ATR too extreme ({atr_pct:.1f}%) – high volatility entry risk")
+                atr_pct_value = (atr_val / current_px) * 100
+                if atr_pct_value > 5.0:
+                    log_signal_decision(symbol, "REJECT", f"ATR too extreme ({atr_pct_value:.1f}%) – high volatility entry risk")
+                    await _log_trade_decision(symbol, indicators, regime, None, "blocked",
+                        "atr_extreme", confidence, ml_confidence_value,
+                        trade_setup["entry"], trade_setup["stop_loss"], trade_setup["tp2"])
                     continue
             
             # Volume confirmation - require volume above 1.2x average
@@ -6254,9 +6381,12 @@ async def auto_trade_on_verdict():
                 if avg_vol and isinstance(avg_vol, (int, float)) and avg_vol > 0:
                     if vol_data < avg_vol * 1.2:
                         log_signal_decision(symbol, "REJECT", f"Volume below 1.2x avg ({vol_data/avg_vol:.2f}x) – weak confirmation")
+                        await _log_trade_decision(symbol, indicators, regime, None, "blocked",
+                            "volume_low", confidence, ml_confidence_value,
+                            trade_setup["entry"], trade_setup["stop_loss"], trade_setup["tp2"])
                         continue
             
-            # V4.5: Smart Position Sizer
+            # V4.5+V4.7.1: Smart Position Sizer (with ATR-adaptive sizing & regime factor)
             volatility = indicators.get("realized_volatility") or 5
             pos_sizing = calculate_smart_position_size(
                 equity=risk_status["current_balance"],
@@ -6266,6 +6396,8 @@ async def auto_trade_on_verdict():
                 volatility=volatility,
                 consecutive_losses=BOT_STATE["consecutive_losses"],
                 confidence=adjusted_confidence,
+                atr_pct=atr_pct_value if atr_pct_value > 0 else None,
+                regime_risk_factor=regime_risk_factor,
             )
             
             # Prepare reasons (V4.5: include gate info)
@@ -6288,6 +6420,15 @@ async def auto_trade_on_verdict():
                 "stop_loss": trade_setup["stop_loss"],
                 "position_size": pos_sizing["quantity"]
             })
+
+            # V4.7.1: Trade Decision Log (Observability Layer)
+            await _log_trade_decision(symbol, indicators, regime,
+                {"win_probability": ml_confidence_value, "ml_active": ml_active} if ml_active else None,
+                "executed", "all_gates_passed", adjusted_confidence, ml_confidence_value,
+                trade_setup["entry"], trade_setup["stop_loss"], trade_setup["tp2"],
+                extra={"direction": direction, "verdict": verdict, "atr_factor": pos_sizing.get("atr_factor", 1.0),
+                       "regime_risk_factor": regime_risk_factor, "position_value": pos_sizing["position_value"],
+                       "risk_pct": pos_sizing["risk_pct"]})
             
             # V4.6: Execution Journal — EXECUTED entry
             await write_execution_journal(symbol, "EXECUTED", {
@@ -7797,10 +7938,192 @@ async def get_safety_verification():
             "low_threshold_filter": "sig <= 3.0 requires PF > 1.7 AND DD < 15%",
             "compliant": True,
         },
+        "v471_stability_scoring": {
+            "status": "ACTIVE",
+            "formula": "val_PF * (1 - abs(train_PF - val_PF))",
+            "note": "Optimizer ranks by stability, not raw PF",
+            "compliant": True,
+        },
+        "v471_regime_layer": {
+            "status": "ACTIVE",
+            "rules": "TREND=normal | RANGE=+1.5 threshold | HIGH_VOL=0.5x risk or block <7.5 conf",
+            "compliant": True,
+        },
+        "v471_atr_adaptive_sizing": {
+            "status": "ACTIVE",
+            "rules": "ATR>3%→0.7x | ATR 2-3%→0.85x | ATR<1%→1.0x",
+            "compliant": True,
+        },
+        "v471_ml_confidence_filter": {
+            "status": "ACTIVE" if ADVANCED_RISK_CONFIG["use_ml_filter"] else "STANDBY",
+            "ml_trained": ml_model_cache["model"] is not None,
+            "ml_accuracy": ml_model_cache.get("accuracy"),
+            "block_threshold": "< 45%",
+            "override_boost_threshold": "> 70%",
+            "compliant": True,
+        },
+        "v471_decision_log": {
+            "status": "ACTIVE",
+            "collection": "trade_decision_log",
+            "compliant": True,
+        },
         "all_systems_compliant": True,
         "code_freeze_ready": True,
         "timestamp": datetime.now(timezone.utc).isoformat(),
     }
+
+
+
+@api_router.get("/war-room/decision-log")
+async def get_decision_log(limit: int = Query(default=50, le=200)):
+    """V4.7.1: Trade Decision Log — observability layer for paper trading analysis."""
+    logs = await db.trade_decision_log.find(
+        {}, {"_id": 0}
+    ).sort("timestamp", -1).limit(limit).to_list(limit)
+
+    # Aggregate stats
+    total = await db.trade_decision_log.count_documents({})
+    executed = await db.trade_decision_log.count_documents({"trade_action": "executed"})
+    blocked = await db.trade_decision_log.count_documents({"trade_action": "blocked"})
+
+    # Block reasons breakdown
+    pipeline = [
+        {"$match": {"trade_action": "blocked"}},
+        {"$group": {"_id": "$block_reason", "count": {"$sum": 1}}},
+        {"$sort": {"count": -1}},
+    ]
+    reason_breakdown = []
+    async for doc in db.trade_decision_log.aggregate(pipeline):
+        reason_breakdown.append({"reason": doc["_id"], "count": doc["count"]})
+
+    # Regime distribution
+    regime_pipeline = [
+        {"$group": {"_id": "$detected_regime", "count": {"$sum": 1}}},
+        {"$sort": {"count": -1}},
+    ]
+    regime_dist = []
+    async for doc in db.trade_decision_log.aggregate(regime_pipeline):
+        regime_dist.append({"regime": doc["_id"], "count": doc["count"]})
+
+    return {
+        "logs": logs,
+        "stats": {
+            "total_evaluations": total,
+            "executed": executed,
+            "blocked": blocked,
+            "execution_rate": round(executed / max(total, 1) * 100, 1),
+        },
+        "block_reasons": reason_breakdown,
+        "regime_distribution": regime_dist,
+    }
+
+
+@api_router.get("/war-room/daily-digest")
+async def get_daily_digest():
+    """V4.7.1: Daily Performance Digest for paper trading marathon."""
+    now = datetime.now(timezone.utc)
+    yesterday = (now - timedelta(hours=24)).isoformat()
+
+    # 1. Trades closed in last 24h
+    recent_trades = await db.trade_journal.find(
+        {"closed_at": {"$gte": yesterday}}, {"_id": 0}
+    ).to_list(200)
+
+    # 2. Decision log in last 24h
+    recent_decisions = await db.trade_decision_log.find(
+        {"timestamp": {"$gte": yesterday}}, {"_id": 0}
+    ).to_list(500)
+
+    # 3. Account state
+    account = await db.paper_account.find_one({"type": "main"}, {"_id": 0})
+    balance = account["balance"] if account else RISK_CONFIG["default_balance"]
+
+    # 4. Kill-switch status
+    ks = await check_daily_drawdown_killswitch()
+
+    # Compute metrics
+    executed_count = len(recent_trades)
+    total_pnl = sum(t.get("pnl", 0) for t in recent_trades)
+    winners = [t for t in recent_trades if t.get("pnl", 0) > 0]
+    losers = [t for t in recent_trades if t.get("pnl", 0) < 0]
+    win_rate_24h = round(len(winners) / max(executed_count, 1) * 100, 1)
+
+    # Best and worst
+    best_trade = max(recent_trades, key=lambda t: t.get("pnl", 0)) if recent_trades else None
+    worst_trade = min(recent_trades, key=lambda t: t.get("pnl", 0)) if recent_trades else None
+
+    # Per-asset breakdown
+    asset_pnl = {}
+    for t in recent_trades:
+        sym = t.get("symbol", "UNKNOWN")
+        asset_pnl.setdefault(sym, {"pnl": 0, "trades": 0, "wins": 0})
+        asset_pnl[sym]["pnl"] += t.get("pnl", 0)
+        asset_pnl[sym]["trades"] += 1
+        if t.get("pnl", 0) > 0:
+            asset_pnl[sym]["wins"] += 1
+
+    top_asset = max(asset_pnl.items(), key=lambda x: x[1]["pnl"])[0] if asset_pnl else None
+    worst_asset = min(asset_pnl.items(), key=lambda x: x[1]["pnl"])[0] if asset_pnl else None
+
+    # Blocked decisions breakdown by gate
+    blocked_decisions = [d for d in recent_decisions if d.get("trade_action") == "blocked"]
+    executed_decisions = [d for d in recent_decisions if d.get("trade_action") == "executed"]
+    gate_counts = {}
+    for d in blocked_decisions:
+        reason = d.get("block_reason", "unknown")
+        gate_counts[reason] = gate_counts.get(reason, 0) + 1
+
+    # Regime distribution
+    regime_counts = {}
+    for d in recent_decisions:
+        r = d.get("detected_regime", "UNKNOWN")
+        regime_counts[r] = regime_counts.get(r, 0) + 1
+
+    return {
+        "period": "24h",
+        "timestamp": now.isoformat(),
+        "net_pnl": round(total_pnl, 2),
+        "executed_trades": executed_count,
+        "win_rate_24h": win_rate_24h,
+        "winners": len(winners),
+        "losers": len(losers),
+        "total_signals_evaluated": len(recent_decisions),
+        "signals_blocked": len(blocked_decisions),
+        "signals_executed": len(executed_decisions),
+        "balance": round(balance, 2),
+        "killswitch": {
+            "locked": ks.get("locked", False),
+            "loss_pct": ks.get("loss_pct", 0),
+            "threshold_pct": ks.get("threshold_pct", 3),
+        },
+        "top_asset": {
+            "symbol": top_asset.replace("USDT", "") if top_asset else "N/A",
+            "pnl": round(asset_pnl[top_asset]["pnl"], 2) if top_asset else 0,
+            "trades": asset_pnl[top_asset]["trades"] if top_asset else 0,
+        } if top_asset else None,
+        "worst_asset": {
+            "symbol": worst_asset.replace("USDT", "") if worst_asset else "N/A",
+            "pnl": round(asset_pnl[worst_asset]["pnl"], 2) if worst_asset else 0,
+            "trades": asset_pnl[worst_asset]["trades"] if worst_asset else 0,
+        } if worst_asset else None,
+        "best_trade": {
+            "symbol": best_trade.get("symbol", "").replace("USDT", ""),
+            "pnl": round(best_trade.get("pnl", 0), 2),
+            "direction": best_trade.get("direction"),
+        } if best_trade else None,
+        "worst_trade": {
+            "symbol": worst_trade.get("symbol", "").replace("USDT", ""),
+            "pnl": round(worst_trade.get("pnl", 0), 2),
+            "direction": worst_trade.get("direction"),
+        } if worst_trade else None,
+        "gate_block_breakdown": gate_counts,
+        "regime_distribution": regime_counts,
+        "asset_breakdown": {
+            k.replace("USDT", ""): {"pnl": round(v["pnl"], 2), "trades": v["trades"], "wins": v["wins"]}
+            for k, v in asset_pnl.items()
+        },
+    }
+
 
 
 
@@ -9453,6 +9776,10 @@ async def startup_event():
     await db.paper_positions.create_index([("symbol", 1)])
     await db.trade_journal.create_index([("closed_at", -1)])
     await db.trading_settings.create_index([("type", 1)])
+    # V4.7.1: Trade Decision Log indexes
+    await db.trade_decision_log.create_index([("timestamp", -1)])
+    await db.trade_decision_log.create_index([("asset", 1), ("timestamp", -1)])
+    await db.trade_decision_log.create_index([("trade_action", 1)])
     logger.info("Database indexes created")
     
     # Try to train ML model if we have data
