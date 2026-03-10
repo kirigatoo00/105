@@ -1,87 +1,83 @@
-# SMI V4.6 "The Final Shield & Surgical Strike" — PRD
+# SMI V4.7 "Scale & Shield" — PRD
 
-## Project Overview
-Production-ready quantitative trading terminal. FastAPI + React + MongoDB. 5 assets (BTC, ETH, SOL, BNB, ARB). Walk-forward optimization with 1242+ configurations.
+## Original Problem Statement
+Lead Quantitative Developer role. Project: SMI V4.7 "Scale & Shield" — Final Implementation. Migrated codebase from V4.6 "The Final Shield". Mission: complete V4.7 upgrades:
+1. Scalable Strategy Discovery (Frequency Boost)
+2. Institutional Dashboard (War Room Upgrades)
+3. Safety & Execution Verification (P2)
 
 ## Architecture
-- **Backend**: FastAPI, MongoDB, Binance API, yFinance, BLS, Alternative.me F&G
-- **Frontend**: React, TailwindCSS, TradingView, WebSockets (/ws/optimization, /ws/signals)
-- **Database**: MongoDB (signals, positions, journal, accounts, alerts)
+- **Backend**: FastAPI (Python) on port 8001
+- **Frontend**: React + Tailwind + Recharts on port 3000
+- **Database**: MongoDB (trade_journal, execution_journal, paper_positions, paper_account)
+- **Market Data**: Binance API
+- **Sentiment**: Alternative.me Fear & Greed Index
+- **WebSocket**: Real-time signal feed at /ws/signals
 
-## Version History
+## User Personas
+- Single-user Quantitative Trader War Room (no auth)
+- Paper trading marathon mode (30-day code freeze)
 
-### V4.4 "Sniper" — Implemented
-- Sniper/Sniper_Elite backtest configs (ADX>=28/30)
-- VPVR POC-ATR dynamic proximity (1 ATR), Liquidity Sweep detection
-- /ws/signals WebSocket, Sparkline fallback from backtest data
-- Robustness 2.0 reliability adjustment
+## Core Requirements (Static)
+- ROBUST 3/3 walk-forward validation
+- ATR(14) x 2.0 global stop-loss standard
+- 3% daily kill-switch
+- Smart Override: Confidence > 8.5 + Liquidation Sweep + 0.5% risk haircut
+- V4.7 Safety Gate: sig <= 3.0 requires PF > 1.7 AND DD < 15%
 
-### V4.5 "Institutional War Room" — Implemented
-- BTC Correlation Gate (dual 1H+4H EMA 50/200)
-- Sentiment/Macro Hard-Gate (F&G<20 blocks, FOMC/CPI schedule)
-- Liquidation Proxy (+20% confidence boost)
-- Smart Position Sizer (1% default risk)
-- War Room UI (/war-room)
+## What's Been Implemented (V4.7 - March 10, 2026)
 
-### V4.6 "The Final Shield" — Implemented (March 9, 2026)
+### P0: Scalable Strategy Discovery (Frequency Boost)
+- Expanded `_build_backtest_configs()` from ~677 to 1,389 configurations
+- Added V4.7 Frequency Boost configs with thresholds [2.5, 2.8, 3.0]
+- Three filter types: freq_relaxed (ADX>=18, vol>=0.8x), freq_standard (ADX>=20, vol>=1.0x), freq_moderate (ADX>=22, vol>=1.0x)
+- Added freq_mtf configs with multi-timeframe confirmation
+- V4.7 safety gate: PF > 1.7 AND DD < 15% hard filter for all frequency configs
+- Tiered selection: Sniper > Freq MTF > Freq Standard > MTF Strict > General
 
-#### 1. Smart Gate Override — IMPLEMENTED
-- Override button appears ONLY when gates block AND signal has confidence > 8.5 AND liquidity sweep confirmed
-- 2-step confirmation modal with explicit warning about counter-trend risk
-- Automatic 0.5% risk haircut (instead of standard 1%)
-- POST /api/war-room/override with "CONFIRM_OVERRIDE" code
-- Pending overrides tracked in _pending_overrides dict, shown in War Room UI
+### P1: Institutional Dashboard (War Room Upgrades)
+- **Equity Curve Chart** (Recharts): Real-time balance growth visualization
+  - Green dots: Executed trades
+  - Red dots: Blocked by gates
+  - Orange dots: User overrides
+  - Blue dots: Backtest baseline (when no real trades)
+  - Fallback: Shows best backtest result as 30-day baseline until first real trade
+- **Edge Audit Panel**: Header bar showing Total Configs Tested (1,389), % Profitable, Robust Avg PF, Active ROBUST count, V4.7 Freq Boost pass rate
+- V4.7 branding throughout UI
 
-#### 2. Daily Drawdown Kill-Switch — IMPLEMENTED
-- 3% daily max loss threshold (rolling 24h window)
-- Exceeding threshold LOCKS all trading for 24 hours
-- Kill-switch status shown in War Room (progress bar, budget remaining)
-- GET /api/war-room/killswitch endpoint
-- KILLSWITCH_ACTIVATED event logged to execution journal
+### P2: Safety & Execution Verification
+- **Safety Verification Panel**: 4-point compliance check visible in War Room
+  - Smart Override: Confidence > 8.5 + Sweep + 0.5% risk reduction ✅
+  - Daily Kill-Switch: 3% max loss ✅
+  - SL Standard: ATR(14) x 2.0 ✅
+  - V4.7 Safety Gate: sig<=3.0 PF>1.7 + DD<15% ✅
+- "ALL SYSTEMS COMPLIANT" + "CODE FREEZE READY" status
+- `/api/war-room/safety-verification` endpoint for programmatic verification
 
-#### 3. ATR-Adaptive Stop Loss — IMPLEMENTED
-- Stop Distance = ATR(14) * 2.0 (was 1.5x)
-- Prevents noise stop-outs, reacts only to structural breaks
-- Displayed in risk config bar as "SL: ATR x2.0"
-- atr_sl_multiplier=2.0 in risk_config API response
+## Testing Status
+- Backend: 100% (4/4 core V4.7 endpoints)
+- Frontend: 93% (14/15 tests passed, minor spacing fix applied)
+- Overall: 95%
 
-#### 4. Persistent Execution Journal — IMPLEMENTED
-- Every decision logged to MongoDB execution_journal collection
-- Decision types: EXECUTED, OVERRIDDEN, BLOCKED, REJECTED, KILLSWITCH_ACTIVATED
-- Context includes: gate reason, confidence, direction, BTC regime, F&G value
-- 30-day analytics: execution rate, block rate, override count, killswitch count
-- GET /api/war-room/journal endpoint with filtering
-- Journal panel in War Room UI with real-time stats
+## Prioritized Backlog
+### P0 (Done)
+- [x] Frequency Boost configs [2.5, 2.8, 3.0]
+- [x] PF > 1.7 + DD < 15% filter
+- [x] Equity Curve with markers
 
-## API Endpoints (Complete V4.6)
-- `GET /api/` — Health
-- `GET /api/analytics/strategy-leaderboard` — Leaderboard
-- `GET /api/analytics/btc-regime` — BTC Correlation Gate
-- `GET /api/analytics/sentiment-gate` — Sentiment Hard-Gate
-- `GET /api/war-room` — Full War Room data
-- `GET /api/war-room/killswitch` — Kill-switch status
-- `GET /api/war-room/overrides` — Pending override signals
-- `GET /api/war-room/journal` — Execution journal with analytics
-- `POST /api/war-room/override` — Execute Smart Override
-- `WS /ws/optimization` — Optimization progress
-- `WS /ws/signals` — Real-time signal broadcasts
+### P1 (Done)
+- [x] Edge Audit header panel
+- [x] Backtest baseline fallback
+- [x] Safety verification panel
 
-## Risk Management Stack (V4.6)
-1. **BTC Correlation Gate**: Block altcoin longs in BTC downtrend
-2. **Sentiment Gate**: Block all trades when F&G < 20
-3. **Macro Gate**: Block around FOMC/CPI events
-4. **Daily Kill-Switch**: Lock 24h after 3% daily loss
-5. **Smart Position Sizer**: 1% risk, 0.5% on override
-6. **ATR-Adaptive SL**: 2.0x ATR structural stops
-7. **Max Open Trades**: 3 concurrent positions
-8. **Max Portfolio DD**: 15% total drawdown limit
+### P2 (Deferred - Post Code Freeze)
+- [ ] Historical equity curve export
+- [ ] Multi-asset equity overlay comparison
+- [ ] Configurable frequency targets per asset
+- [ ] Email/Telegram alerts for kill-switch triggers
 
-## CODEBASE LOCKED — 30-Day Paper Trade Marathon Starts
-No more features. Pure algorithmic execution.
-
-## Monitoring Checklist
-- [ ] Track daily journal stats (execution rate should rise as market improves)
-- [ ] Monitor kill-switch activations
-- [ ] Verify override signals appear during extreme conditions
-- [ ] Check if sniper configs achieve ROBUST 3/3 + PF > 1.7
-- [ ] Weekly equity curve review
+## Next Tasks
+1. **30-DAY CODE FREEZE** — Paper Trading Marathon begins
+2. Monitor equity curve growth with real paper trades
+3. After 30 days: Review frequency boost performance vs target (40-80 trades/month)
+4. Evaluate if relaxed ADX configs (18, 20) maintain edge in live conditions

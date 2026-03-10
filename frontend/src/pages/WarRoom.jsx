@@ -721,7 +721,7 @@ export default function WarRoom() {
             <div>
               <h1 className="font-mono text-base font-bold text-white uppercase tracking-wider flex items-center gap-2" data-testid="war-room-title">
                 War Room <span className="text-[10px] text-[#FF6B00] font-normal">V4.7</span>
-                <span className="text-[8px] text-[#555] font-normal">Scale &amp; Shield</span>
+                <span className="text-[8px] text-[#555] font-normal ml-1">Scale &amp; Shield</span>
               </h1>
               <p className="text-[10px] text-[#555] font-mono">ROBUST 3/3 + PF &gt; 1.7 | ATR x2.0 SL | 3% Kill-Switch | Equity Curve | Freq Boost</p>
             </div>
