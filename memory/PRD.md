@@ -1,15 +1,25 @@
-# SMI V4.7 "Scale & Shield" — PRD
+# SMI V4.7.1 "Scale & Shield" — PRD (Pre-Freeze Final)
 
 ## Original Problem Statement
-Lead Quantitative Developer role. Project: SMI V4.7 "Scale & Shield" — Final Implementation. Migrated codebase from V4.6 "The Final Shield". Mission: complete V4.7 upgrades:
-1. Scalable Strategy Discovery (Frequency Boost)
-2. Institutional Dashboard (War Room Upgrades)
-3. Safety & Execution Verification (P2)
+Lead Quantitative Developer. Project: SMI V4.7 "Scale & Shield" — Final Implementation + V4.7.1 Pre-Freeze Robustness Improvements. Migrated from V4.6 "The Final Shield". 
+
+### V4.7 Requirements (Completed)
+1. Scalable Strategy Discovery: Freq Boost with [2.5, 2.8, 3.0] thresholds, PF > 1.7, DD < 15%
+2. Institutional Dashboard: Equity Curve + Edge Audit Panel
+3. Safety & Execution Verification: Smart Override, Kill-Switch, ATR x 2.0 SL
+
+### V4.7.1 Requirements (Completed — Pre-Freeze)
+1. Walk-Forward Stability Scoring
+2. Market Regime Detection Layer
+3. Volatility-Adaptive Position Sizing
+4. ML Confidence Integration
+5. Trade Decision Log (Observability)
+6. Daily Performance Digest
 
 ## Architecture
 - **Backend**: FastAPI (Python) on port 8001
 - **Frontend**: React + Tailwind + Recharts on port 3000
-- **Database**: MongoDB (trade_journal, execution_journal, paper_positions, paper_account)
+- **Database**: MongoDB (trade_journal, execution_journal, paper_positions, paper_account, trade_decision_log)
 - **Market Data**: Binance API
 - **Sentiment**: Alternative.me Fear & Greed Index
 - **WebSocket**: Real-time signal feed at /ws/signals
@@ -18,66 +28,102 @@ Lead Quantitative Developer role. Project: SMI V4.7 "Scale & Shield" — Final I
 - Single-user Quantitative Trader War Room (no auth)
 - Paper trading marathon mode (30-day code freeze)
 
-## Core Requirements (Static)
+## Core Requirements (Static — CODE FREEZE)
 - ROBUST 3/3 walk-forward validation
 - ATR(14) x 2.0 global stop-loss standard
 - 3% daily kill-switch
 - Smart Override: Confidence > 8.5 + Liquidation Sweep + 0.5% risk haircut
 - V4.7 Safety Gate: sig <= 3.0 requires PF > 1.7 AND DD < 15%
+- V4.7.1 Stability Score: val_PF * (1 - abs(train_PF - val_PF))
+- V4.7.1 Regime Layer: TREND=normal | RANGE=+1.5 | HIGH_VOL=0.5x/block
+- V4.7.1 ATR Sizing: ATR>3%=0.7x | ATR 2-3%=0.85x | ATR<1%=1.0x
+- V4.7.1 ML Filter: block <45% | boost >70%
 
-## What's Been Implemented (V4.7 - March 10, 2026)
+## What's Been Implemented
 
-### P0: Scalable Strategy Discovery (Frequency Boost)
-- Expanded `_build_backtest_configs()` from ~677 to 1,389 configurations
-- Added V4.7 Frequency Boost configs with thresholds [2.5, 2.8, 3.0]
-- Three filter types: freq_relaxed (ADX>=18, vol>=0.8x), freq_standard (ADX>=20, vol>=1.0x), freq_moderate (ADX>=22, vol>=1.0x)
-- Added freq_mtf configs with multi-timeframe confirmation
-- V4.7 safety gate: PF > 1.7 AND DD < 15% hard filter for all frequency configs
-- Tiered selection: Sniper > Freq MTF > Freq Standard > MTF Strict > General
+### V4.7 (March 10, 2026)
+- Expanded backtest configs from ~677 to 1,389
+- V4.7 Frequency Boost configs [2.5, 2.8, 3.0] with 3 filter tiers
+- Equity Curve Chart (Recharts) with color-coded markers + backtest baseline fallback
+- Edge Audit Panel in War Room header
+- Safety Verification Panel (P2)
 
-### P1: Institutional Dashboard (War Room Upgrades)
-- **Equity Curve Chart** (Recharts): Real-time balance growth visualization
-  - Green dots: Executed trades
-  - Red dots: Blocked by gates
-  - Orange dots: User overrides
-  - Blue dots: Backtest baseline (when no real trades)
-  - Fallback: Shows best backtest result as 30-day baseline until first real trade
-- **Edge Audit Panel**: Header bar showing Total Configs Tested (1,389), % Profitable, Robust Avg PF, Active ROBUST count, V4.7 Freq Boost pass rate
-- V4.7 branding throughout UI
+### V4.7.1 (March 10, 2026) — Pre-Freeze Robustness
 
-### P2: Safety & Execution Verification
-- **Safety Verification Panel**: 4-point compliance check visible in War Room
-  - Smart Override: Confidence > 8.5 + Sweep + 0.5% risk reduction ✅
-  - Daily Kill-Switch: 3% max loss ✅
-  - SL Standard: ATR(14) x 2.0 ✅
-  - V4.7 Safety Gate: sig<=3.0 PF>1.7 + DD<15% ✅
-- "ALL SYSTEMS COMPLIANT" + "CODE FREEZE READY" status
-- `/api/war-room/safety-verification` endpoint for programmatic verification
+**1. Walk-Forward Stability Scoring**
+- Formula: `stability_score = val_PF * (1 - abs(train_PF - val_PF))`
+- Optimizer ranks by (stability_score, total_pl) instead of raw total_pl
+- Fields added: stability_score, train_pf, val_pf, pf_divergence
+
+**2. Market Regime Detection Layer**
+- Existing detect_market_regime() now acts as trade permission layer
+- TREND → normal signal threshold
+- RANGE → signal threshold +1.5 (confidence penalty)
+- HIGH_VOLATILITY → 0.5x position risk OR block if confidence < 7.5
+- Logging: block_reason includes regime type
+
+**3. Volatility-Adaptive Position Sizing**
+- ATR% > 3.0 → 0.7x position (reduce 30%)
+- ATR% 2.0-3.0 → 0.85x position (reduce 15%)
+- ATR% < 1.0 → 1.0x position (standard)
+- Regime risk factor applied as separate multiplier
+- All limits remain within existing safety caps (max 3% risk, 15% position)
+
+**4. ML Confidence Integration**
+- ML confidence < 45% → BLOCK signal (weak setup filter)
+- ML confidence > 70% → qualifies for Smart Override boost
+- ML in STANDBY until 20+ trades available for training
+- predict_signal_quality() returns win_probability for logging
+
+**5. Trade Decision Log (Observability Layer)**
+- MongoDB collection: trade_decision_log
+- Fields: asset, timestamp, signal_score, ml_confidence, detected_regime, trade_action, block_reason, atr_value, entry/SL/TP
+- Every signal evaluation logged (executed + blocked)
+- Indexed: timestamp, asset+timestamp, trade_action
+- GET /api/war-room/decision-log — returns logs + stats + regime distribution
+
+**6. Daily Performance Digest**
+- GET /api/war-room/daily-digest — 24h summary
+- Metrics: net P/L, executed trades, win rate, total evaluations, blocked signals
+- Kill-Switch status, top/worst asset, best/worst trade
+- Gate block breakdown by reason type
+- Regime distribution (TREND/RANGE/HIGH_VOL/LOW_VOL)
+- Frontend panel in War Room sidebar
 
 ## Testing Status
-- Backend: 100% (4/4 core V4.7 endpoints)
-- Frontend: 93% (14/15 tests passed, minor spacing fix applied)
-- Overall: 95%
+- Iteration 1 (V4.7): 95% pass — all core features functional
+- Iteration 2 (V4.7.1): 99% pass — all 6 robustness enhancements working
+- Backend: 100% (6/6 API endpoints)
+- Frontend: 98% (13/13 core tests, 2 minor UI artifacts)
 
-## Prioritized Backlog
+## CODE FREEZE MANIFEST
+The following are now FROZEN and must not be modified:
+- Strategy logic (signal generation, verdict calculation)
+- Signal thresholds [2.5, 2.8, 3.0, 3.5, 4.0]
+- Optimizer parameters (PF > 1.7, DD < 15%, 3/3 windows)
+- Risk limits (1% per trade, 3% daily, 0.5% override)
+- Position sizing formula + ATR scaling
+- Walk-forward validation windows
+- Stability scoring formula
+- Regime permission rules
+- ML filter thresholds (45% block, 70% boost)
+
+## Paper Trading Validation Plan
+- **Phase 1**: 3-day smoke test (verify trade execution flow)
+- **Phase 2**: 7-day stability test (confirm regime detection + ML training)
+- **Phase 3**: 30-day marathon (target: 40-80 trades/month, PF > 1.7)
+
+## Prioritized Backlog (Post-Freeze)
 ### P0 (Done)
-- [x] Frequency Boost configs [2.5, 2.8, 3.0]
-- [x] PF > 1.7 + DD < 15% filter
-- [x] Equity Curve with markers
+- [x] All V4.7 + V4.7.1 features implemented
 
-### P1 (Done)
-- [x] Edge Audit header panel
-- [x] Backtest baseline fallback
-- [x] Safety verification panel
+### P1 (Post 30-Day Review)
+- [ ] ML model re-training automation (weekly)
+- [ ] Regime transition alerts (Telegram)
+- [ ] Historical stability score tracking per symbol
 
-### P2 (Deferred - Post Code Freeze)
-- [ ] Historical equity curve export
-- [ ] Multi-asset equity overlay comparison
-- [ ] Configurable frequency targets per asset
-- [ ] Email/Telegram alerts for kill-switch triggers
-
-## Next Tasks
-1. **30-DAY CODE FREEZE** — Paper Trading Marathon begins
-2. Monitor equity curve growth with real paper trades
-3. After 30 days: Review frequency boost performance vs target (40-80 trades/month)
-4. Evaluate if relaxed ADX configs (18, 20) maintain edge in live conditions
+### P2 (Future)
+- [ ] Multi-timeframe regime consensus
+- [ ] Portfolio-level equity curve with individual asset breakdown
+- [ ] Automated trade frequency analysis report
+- [ ] Telegram daily digest automation
