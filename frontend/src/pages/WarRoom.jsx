@@ -573,7 +573,7 @@ function EquityCurveChart({ equityCurve }) {
         </div>
         <div className="flex items-center gap-3 text-[9px] font-mono">
           <span style={{ color: pnlColor }} className="font-bold">${curBal.toFixed(2)}</span>
-          <span style={{ color: pnlColor }}>({totalPnl >= 0 ? "+" : ""}{totalPnl.toFixed(2)})</span>
+          <span style={{ color: pnlColor }}>({totalPnl >= 0 ? "+" : ""}{totalPnl.toFixed(2)}) <span className="font-bold">({(equityCurve.total_pnl_pct || 0) >= 0 ? "+" : ""}{(equityCurve.total_pnl_pct || 0).toFixed(2)}%)</span></span>
         </div>
       </div>
 

@@ -25,7 +25,7 @@ const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
 export default function Backtest() {
   const [symbol, setSymbol] = useState("BTCUSDT");
-  const [days, setDays] = useState(90);
+  const [days, setDays] = useState(180);
   const [confidence, setConfidence] = useState(6);
   const [mode, setMode] = useState("partial");
   const [slMult, setSlMult] = useState(1.0);
@@ -255,6 +255,12 @@ export default function Backtest() {
                     results.total_pnl >= 0 ? "text-[#00FF94]" : "text-[#FF0055]"
                   )}>
                     ${results.total_pnl?.toFixed(2)}
+                  </p>
+                  <p className={cn(
+                    "text-[10px] font-mono",
+                    results.total_return_pct >= 0 ? "text-[#00FF94]/70" : "text-[#FF0055]/70"
+                  )}>
+                    {results.total_return_pct >= 0 ? "+" : ""}{results.total_return_pct?.toFixed(2)}% ROI
                   </p>
                 </div>
                 <div className="smi-card p-4">

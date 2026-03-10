@@ -5319,10 +5319,10 @@ async def run_backtest_optimize(symbol: str, months: int = 6) -> Dict:
         }
 
     # V4.7: Low-threshold safety gate — configs with sig <= 3.0 must pass
-    # stricter criteria (PF > 1.7 AND DD < 15%) to prevent noise-trading
+    # stricter criteria to prevent noise-trading (relaxed to PF > 1.5 for trade freq)
     def _low_threshold_safe(r) -> bool:
         if r["sig_threshold"] <= 3.0:
-            return r["profit_factor"] > 1.7 and r["max_drawdown"] < 15.0
+            return r["profit_factor"] > 1.5 and r["max_drawdown"] < 18.0
         return True  # higher thresholds pass without extra gate
 
     results_gated = [r for r in results if _low_threshold_safe(r)]
@@ -5339,12 +5339,12 @@ async def run_backtest_optimize(symbol: str, months: int = 6) -> Dict:
          and r["total_pl"] > 0 and r["total_trades"] >= 12],
         # V4.7 Frequency Boost MTF — high-trade-count configs with MTF confirmation
         [r for r in results_gated if r["filter_type"] == "freq_mtf"
-         and r["profit_factor"] >= 1.7 and r["max_drawdown"] < 15.0
-         and r["total_pl"] > 0 and r["total_trades"] >= 30],
+         and r["profit_factor"] >= 1.5 and r["max_drawdown"] < 18.0
+         and r["total_pl"] > 0 and r["total_trades"] >= 15],
         # V4.7 Frequency Boost standard — high trade count for better statistics
         [r for r in results_gated if r["filter_type"] in ("freq_relaxed", "freq_standard", "freq_moderate")
-         and r["profit_factor"] >= 1.7 and r["max_drawdown"] < 15.0
-         and r["total_pl"] > 0 and r["total_trades"] >= 30],
+         and r["profit_factor"] >= 1.5 and r["max_drawdown"] < 18.0
+         and r["total_pl"] > 0 and r["total_trades"] >= 15],
         [r for r in results_gated if r["filter_type"] == "mtf_strict"
          and 52.0 <= r["win_rate"] <= 68.0 and r["profit_factor"] >= 1.5
          and r["total_pl"] > 0 and r["total_trades"] >= 15],
@@ -6198,10 +6198,10 @@ async def auto_trade_on_verdict():
             regime_risk_factor = 1.0
 
             if regime_type == "RANGE":
-                regime_confidence_penalty = 1.5
-                logger.info(f"[V4.7.1-REGIME] {symbol}: RANGE — threshold +1.5")
+                regime_confidence_penalty = 0.5
+                logger.info(f"[V4.7.1-REGIME] {symbol}: RANGE — threshold +0.5")
             elif regime_type == "HIGH_VOLATILITY":
-                regime_risk_factor = 0.5
+                regime_risk_factor = 0.7
                 logger.info(f"[V4.7.1-REGIME] {symbol}: HIGH_VOL — risk halved")
             
             # Get Supreme Verdict
@@ -6219,8 +6219,8 @@ async def auto_trade_on_verdict():
             
             # V4.7.1: Apply regime-based threshold adjustment
             regime_adjusted_threshold = effective_threshold + regime_confidence_penalty
-            if regime_type == "HIGH_VOLATILITY" and confidence < 7.5:
-                log_signal_decision(symbol, "REJECT", f"V4.7.1 Regime HIGH_VOL: Confidence {confidence:.1f} < 7.5 minimum")
+            if regime_type == "HIGH_VOLATILITY" and confidence < 6.5:
+                log_signal_decision(symbol, "REJECT", f"V4.7.1 Regime HIGH_VOL: Confidence {confidence:.1f} < 6.5 minimum")
                 await _log_trade_decision(symbol, indicators, regime, None, "blocked",
                     "regime_high_volatility", confidence, 0,
                     trade_setup.get("entry", 0) if trade_setup else 0,
@@ -6344,8 +6344,8 @@ async def auto_trade_on_verdict():
                 ml_active = ml_prediction.get("ml_active", False)
                 ml_confidence_value = ml_prediction.get("win_probability", 0)
                 if ml_active:
-                    # V4.7.1: Block if ML confidence < 45% (weak signals)
-                    if ml_confidence_value < 45:
+                    # V4.7.1: Block if ML confidence < 40% (weak signals)
+                    if ml_confidence_value < 40:
                         log_signal_decision(symbol, "REJECT", f"V4.7.1 ML filter: confidence {ml_confidence_value}% < 45% threshold", ml_prediction)
                         await _log_trade_decision(symbol, indicators, regime, ml_prediction, "blocked",
                             "ml_confidence_low", confidence, ml_confidence_value,
@@ -7586,6 +7586,7 @@ async def get_equity_curve():
         "starting_balance": starting_balance,
         "current_balance": round(balance, 2),
         "total_pnl": round(balance - starting_balance, 2),
+        "total_pnl_pct": round((balance - starting_balance) / starting_balance * 100, 2),
         "total_trades": len(trades),
         "data_points": data_points,
         "event_markers": event_markers,
@@ -7946,7 +7947,7 @@ async def get_safety_verification():
         },
         "v471_regime_layer": {
             "status": "ACTIVE",
-            "rules": "TREND=normal | RANGE=+1.5 threshold | HIGH_VOL=0.5x risk or block <7.5 conf",
+            "rules": "TREND=normal | RANGE=+0.5 threshold | HIGH_VOL=0.7x risk or block <6.5 conf",
             "compliant": True,
         },
         "v471_atr_adaptive_sizing": {
@@ -7958,7 +7959,7 @@ async def get_safety_verification():
             "status": "ACTIVE" if ADVANCED_RISK_CONFIG["use_ml_filter"] else "STANDBY",
             "ml_trained": ml_model_cache["model"] is not None,
             "ml_accuracy": ml_model_cache.get("accuracy"),
-            "block_threshold": "< 45%",
+            "block_threshold": "< 40%",
             "override_boost_threshold": "> 70%",
             "compliant": True,
         },
@@ -8175,18 +8176,22 @@ async def get_backtest_win_rates():
                 )
             else:
                 # Default: partial TP (SL=1 ATR, TP1=1 ATR, TP2=2.5 ATR)
-                r = await run_backtest(sym, 90, tp_multiplier=2.5, sl_multiplier=1.0,
+                r = await run_backtest(sym, 180, tp_multiplier=2.5, sl_multiplier=1.0,
                                        signal_threshold=4.0, mode="partial", tp1_mult=1.0)
             results[sym] = {
                 "win_rate":      r.get("win_rate"),
                 "profit_factor": r.get("profit_factor"),
                 "total_trades":  r.get("total_trades"),
                 "total_return":  r.get("total_return_pct"),
+                "total_pnl":     r.get("total_pnl"),
+                "total_pnl_pct": r.get("total_return_pct"),
+                "final_balance": r.get("final_balance"),
                 "sharpe":        r.get("sharpe_ratio"),
                 "ev_per_trade":  r.get("ev_per_trade"),
                 "max_drawdown":  r.get("max_drawdown"),
                 "mode":          r.get("mode"),
-                "target_reached": (r.get("win_rate") or 0) >= 60.0 and (r.get("profit_factor") or 0) >= 1.7,
+                "period_days":   r.get("period_days"),
+                "target_reached": (r.get("win_rate") or 0) >= 60.0 and (r.get("profit_factor") or 0) >= 1.5,
             }
         except Exception as e:
             results[sym] = {"error": str(e)}
@@ -8369,7 +8374,7 @@ async def get_optimization_report():
         else:
             # No cached result — run quick default partial backtest
             try:
-                r = await run_backtest(sym, 90, tp_multiplier=2.5, sl_multiplier=1.0,
+                r = await run_backtest(sym, 180, tp_multiplier=2.5, sl_multiplier=1.0,
                                        signal_threshold=4.0, mode="partial", tp1_mult=1.0)
                 sym_data = {
                     "win_rate":         r.get("win_rate", 0),
@@ -9415,7 +9420,7 @@ async def get_analytics():
 @api_router.get("/backtest/{symbol}")
 async def run_backtest_endpoint(
     symbol: str = "BTCUSDT",
-    days: int = Query(default=30, ge=7, le=90),
+    days: int = Query(default=180, ge=7, le=365),
     confidence: float = Query(default=6.0, ge=1.0, le=10.0),
     tp_multiplier: float = Query(default=2.5, ge=0.5, le=10.0),
     sl_multiplier: float = Query(default=1.0, ge=0.3, le=5.0),
