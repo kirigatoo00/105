@@ -36,21 +36,28 @@ export default function Signals() {
   const fetchSignals = async () => {
     setLoading(true);
     try {
-      const [signalsRes, analysisRes, historyRes, statsRes] = await Promise.all([
+      const [signalsRes, analysisRes, historyRes, statsRes] = await Promise.allSettled([
         axios.get(`${API}/analysis/signals/${selectedSymbol}`),
         axios.get(`${API}/analysis/full/${selectedSymbol}`),
         axios.get(`${API}/signals/history`, { params: { symbol: selectedSymbol, limit: 20 } }),
         axios.get(`${API}/signals/stats`)
       ]);
-      setSignals(signalsRes.data);
-      setAnalysis(analysisRes.data);
-      setSignalHistory(historyRes.data);
-      setSignalStats(statsRes.data);
+      
+      // Defensive: ensure arrays are arrays, objects are objects
+      const sigData = signalsRes.status === "fulfilled" && Array.isArray(signalsRes.value?.data) ? signalsRes.value.data : [];
+      const analysisData = analysisRes.status === "fulfilled" && analysisRes.value?.data ? analysisRes.value.data : null;
+      const histData = historyRes.status === "fulfilled" && Array.isArray(historyRes.value?.data) ? historyRes.value.data : [];
+      const statsData = statsRes.status === "fulfilled" && statsRes.value?.data ? statsRes.value.data : null;
+      
+      setSignals(sigData);
+      setAnalysis(analysisData);
+      setSignalHistory(histData);
+      setSignalStats(statsData);
 
       // Show notification for new signals
-      if (alertsEnabled && signalsRes.data.length > 0) {
-        toast.success(`${signalsRes.data.length} signal(s) detected for ${selectedSymbol}`, {
-          description: `Direction: ${signalsRes.data[0].direction}`,
+      if (alertsEnabled && sigData.length > 0) {
+        toast.success(`${sigData.length} signal(s) detected for ${selectedSymbol}`, {
+          description: `Direction: ${sigData[0].direction}`,
         });
       }
     } catch (error) {
@@ -173,7 +180,7 @@ export default function Signals() {
         <div className="flex items-center justify-between mb-4">
           <h2 className="font-mono text-lg font-bold text-white">Active Signals</h2>
           <span className="text-xs text-[#A1A1AA] font-mono">
-            {signals.length} signal{signals.length !== 1 ? 's' : ''} found
+            {(signals || []).length} signal{(signals || []).length !== 1 ? 's' : ''} found
           </span>
         </div>
 
@@ -193,7 +200,7 @@ export default function Signals() {
         ) : signals.length > 0 ? (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {signals.map((signal) => (
-              <SignalCard key={signal.id} signal={signal} />
+              <SignalCard key={signal.id || Math.random()} signal={signal} />
             ))}
           </div>
         ) : (
@@ -251,10 +258,10 @@ export default function Signals() {
             <History className="h-4 w-4 text-[#007AFF]" />
             Recent Signal History
           </h3>
-          {signalHistory.length > 0 ? (
+          {(signalHistory || []).length > 0 ? (
             <ScrollArea className="h-[300px]">
               <div className="space-y-2">
-                {signalHistory.map((signal, index) => (
+                {(signalHistory || []).map((signal, index) => (
                   <div 
                     key={signal.id || index}
                     className={cn(

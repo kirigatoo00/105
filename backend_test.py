@@ -315,6 +315,69 @@ class SMIWarRoomTester:
                 'error': f'Kill-switch validation exception: {str(e)}'
             }
 
+    def validate_signals_array(self, data):
+        """Validate signals response returns an array (even if empty)"""
+        try:
+            if not isinstance(data, list):
+                return {"valid": False, "error": f"Expected array, got {type(data).__name__}"}
+            
+            # If array is not empty, check basic signal structure
+            if len(data) > 0 and isinstance(data[0], dict):
+                signal = data[0]
+                # Check for some expected signal fields
+                expected_fields = ["symbol", "direction", "entry_price"]
+                for field in expected_fields:
+                    if field not in signal:
+                        return {"valid": False, "error": f"Signal missing field: {field}"}
+            
+            return {"valid": True, "info": f"Valid signals array with {len(data)} items"}
+            
+        except Exception as e:
+            return {"valid": False, "error": f"Signals array validation exception: {str(e)}"}
+
+    def validate_signals_stats(self, data):
+        """Validate signals stats response has total_signals field"""
+        try:
+            if not isinstance(data, dict):
+                return {"valid": False, "error": f"Expected dict, got {type(data).__name__}"}
+            
+            if "total_signals" not in data:
+                return {"valid": False, "error": "Missing 'total_signals' field in response"}
+            
+            # Check if total_signals is a number
+            if not isinstance(data["total_signals"], (int, float)):
+                return {"valid": False, "error": f"total_signals should be a number, got {type(data['total_signals']).__name__}"}
+            
+            return {"valid": True, "info": f"Valid stats with total_signals: {data['total_signals']}"}
+            
+        except Exception as e:
+            return {"valid": False, "error": f"Signals stats validation exception: {str(e)}"}
+
+    def validate_full_analysis(self, data):
+        """Validate full analysis response has price and score fields"""
+        try:
+            if not isinstance(data, dict):
+                return {"valid": False, "error": f"Expected dict, got {type(data).__name__}"}
+            
+            if "price" not in data:
+                return {"valid": False, "error": "Missing 'price' field in response"}
+            
+            if "score" not in data:
+                return {"valid": False, "error": "Missing 'score' field in response"}
+            
+            # Validate price structure
+            if not isinstance(data["price"], dict):
+                return {"valid": False, "error": f"Price field should be dict, got {type(data['price']).__name__}"}
+            
+            # Validate score structure  
+            if not isinstance(data["score"], dict):
+                return {"valid": False, "error": f"Score field should be dict, got {type(data['score']).__name__}"}
+            
+            return {"valid": True, "info": f"Valid analysis with price and score fields"}
+            
+        except Exception as e:
+            return {"valid": False, "error": f"Full analysis validation exception: {str(e)}"}
+
     def run_all_tests(self):
         """Run all V4.7.1 SMI pre-freeze robustness tests"""
         print("🚀 Starting SMI V4.7.1 Pre-Freeze Robustness Backend Tests")
@@ -372,6 +435,56 @@ class SMIWarRoomTester:
             "war-room/killswitch",
             200,
             validation_fn=self.validate_killswitch
+        )
+
+        # ========== SIGNALS API TESTS (Bug Fix Verification) ==========
+        print("\n" + "=" * 70)
+        print("🚨 SIGNALS API TESTS (Bug Fix Verification)")
+        print("=" * 70)
+
+        # Test 7: GET /api/analysis/signals/BTCUSDT returns an array (even if empty)
+        self.run_test(
+            "Signals BTCUSDT Analysis - Array Response",
+            "GET",
+            "analysis/signals/BTCUSDT",
+            200,
+            validation_fn=self.validate_signals_array
+        )
+
+        # Test 8: GET /api/analysis/signals/ETHUSDT returns an array (even if empty)  
+        self.run_test(
+            "Signals ETHUSDT Analysis - Array Response",
+            "GET", 
+            "analysis/signals/ETHUSDT",
+            200,
+            validation_fn=self.validate_signals_array
+        )
+
+        # Test 9: GET /api/signals/history?symbol=BTCUSDT&limit=5 returns an array
+        self.run_test(
+            "Signals History BTCUSDT - Array Response",
+            "GET",
+            "signals/history?symbol=BTCUSDT&limit=5", 
+            200,
+            validation_fn=self.validate_signals_array
+        )
+
+        # Test 10: GET /api/signals/stats returns object with total_signals field
+        self.run_test(
+            "Signals Stats - total_signals Field",
+            "GET",
+            "signals/stats",
+            200, 
+            validation_fn=self.validate_signals_stats
+        )
+
+        # Test 11: GET /api/analysis/full/BTCUSDT returns object with price and score fields
+        self.run_test(
+            "Full Analysis BTCUSDT - price and score fields",
+            "GET",
+            "analysis/full/BTCUSDT",
+            200,
+            validation_fn=self.validate_full_analysis
         )
 
         # Print summary

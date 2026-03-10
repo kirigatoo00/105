@@ -73,23 +73,33 @@ export const SignalCard = ({ signal }) => {
       <div className="flex items-center justify-between mb-4 py-2 border-y border-[#27272a]">
         <div>
           <span className="text-[10px] text-[#A1A1AA] uppercase tracking-wider">R:R</span>
-          <span className="ml-2 font-mono text-sm text-white font-bold">1:{signal.risk_reward}</span>
+          <span className="ml-2 font-mono text-sm text-white font-bold">1:{signal.risk_reward || "N/A"}</span>
         </div>
         <ConfidenceMeter value={signal.confidence} />
       </div>
 
       {/* Reasons */}
-      <div>
-        <span className="text-[10px] text-[#A1A1AA] uppercase tracking-wider">Reasons</span>
-        <ul className="mt-2 space-y-1">
-          {signal.reasons.map((reason, i) => (
-            <li key={i} className="flex items-start gap-2 text-xs text-[#A1A1AA]">
-              <span className="text-[#00FF94] mt-0.5">•</span>
-              <span>{reason}</span>
-            </li>
-          ))}
-        </ul>
-      </div>
+      {(signal.reasons || []).length > 0 && (
+        <div>
+          <span className="text-[10px] text-[#A1A1AA] uppercase tracking-wider">Reasons</span>
+          <ul className="mt-2 space-y-1">
+            {(signal.reasons || []).map((reason, i) => (
+              <li key={i} className="flex items-start gap-2 text-xs text-[#A1A1AA]">
+                <span className="text-[#00FF94] mt-0.5">•</span>
+                <span>{reason}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {/* Signal Type & Regime (V4.7.1) */}
+      {(signal.type || signal.regime) && (
+        <div className="mt-2 flex items-center gap-2 text-[10px] font-mono text-[#555]">
+          {signal.type && <span className="px-1.5 py-0.5 bg-[#121212] rounded text-[#A1A1AA]">{signal.type}</span>}
+          {signal.regime && <span className="px-1.5 py-0.5 bg-[#121212] rounded text-[#A1A1AA]">{signal.regime}</span>}
+        </div>
+      )}
     </div>
   );
 };

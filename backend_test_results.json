@@ -1,15 +1,27 @@
 {
-  "timestamp": "2026-03-10T01:10:43.588761",
-  "tests_run": 6,
-  "tests_passed": 6,
-  "success_rate": 100.0,
-  "failed_tests": [],
+  "timestamp": "2026-03-10T01:33:52.964605",
+  "tests_run": 11,
+  "tests_passed": 10,
+  "success_rate": 90.9090909090909,
+  "failed_tests": [
+    {
+      "test": "Signals BTCUSDT Analysis - Array Response",
+      "endpoint": "analysis/signals/BTCUSDT",
+      "issue": "HTTPSConnectionPool(host='smi-scale-shield.preview.emergentagent.com', port=443): Read timed out. (read timeout=30)",
+      "expected": "Successful request",
+      "actual": "Exception: HTTPSConnectionPool(host='smi-scale-shield.preview.emergentagent.com', port=443): Read timed out. (read timeout=30)"
+    }
+  ],
   "passed_tests": [
     "War Room - Edge Audit (>= 1300 configs)",
     "Safety Verification - V4.7.1 All Systems Compliant",
     "Daily Digest - 24h Performance Panel",
     "Decision Log - MongoDB Observability Layer",
     "Equity Curve - Structure with is_baseline",
-    "Kill-Switch Status - 3% threshold"
+    "Kill-Switch Status - 3% threshold",
+    "Signals ETHUSDT Analysis - Array Response",
+    "Signals History BTCUSDT - Array Response",
+    "Signals Stats - total_signals Field",
+    "Full Analysis BTCUSDT - price and score fields"
   ]
 }

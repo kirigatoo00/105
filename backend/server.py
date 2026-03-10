@@ -8806,6 +8806,125 @@ async def get_full_analysis(symbol: str = "BTCUSDT"):
         "timestamp": datetime.now(timezone.utc).isoformat()
     }
 
+
+@api_router.get("/analysis/signals/{symbol}")
+async def get_analysis_signals(symbol: str = "BTCUSDT"):
+    """Generate trading signals for a symbol based on current indicators."""
+    try:
+        symbol = symbol.upper()
+        price_data = await fetch_binance_us_price(symbol)
+        candles = await fetch_binance_us_klines(symbol, "1h", 200)
+        if not candles or len(candles) < 50:
+            return []
+
+        indicators = await calculate_all_indicators(candles)
+        score = calculate_market_score(indicators, price_data)
+        regime = detect_market_regime(candles, indicators)
+        liquidity = detect_liquidity_sweeps(candles)
+        mtf = await get_multi_timeframe_analysis(symbol)
+
+        signals = []
+        current_price = price_data.get("price", 0)
+        atr = indicators.get("atr", 0)
+        rsi = indicators.get("rsi", 50)
+        macd = indicators.get("macd", {})
+        macd_hist = macd.get("histogram", 0) if isinstance(macd, dict) else 0
+        ema_20 = indicators.get("ema_20", 0)
+        ema_50 = indicators.get("ema_50", 0)
+        bb = indicators.get("bollinger", {})
+        bb_upper = bb.get("upper", 0) if isinstance(bb, dict) else 0
+        bb_lower = bb.get("lower", 0) if isinstance(bb, dict) else 0
+
+        # Signal 1: RSI-based
+        if rsi and rsi < 35:
+            sl = current_price - (atr * 2.0) if atr else current_price * 0.97
+            tp = current_price + (atr * 3.0) if atr else current_price * 1.04
+            signals.append({
+                "id": f"{symbol}_rsi_long_{datetime.now(timezone.utc).strftime('%H%M')}",
+                "symbol": symbol, "direction": "LONG", "type": "RSI Oversold",
+                "entry_price": round(current_price, 2),
+                "stop_loss": round(sl, 2), "take_profit": round(tp, 2),
+                "confidence": min(90, int(60 + (35 - rsi) * 2)),
+                "rsi": round(rsi, 1),
+                "regime": regime.get("regime", "UNKNOWN"),
+                "timestamp": datetime.now(timezone.utc).isoformat(),
+            })
+        elif rsi and rsi > 65:
+            sl = current_price + (atr * 2.0) if atr else current_price * 1.03
+            tp = current_price - (atr * 3.0) if atr else current_price * 0.96
+            signals.append({
+                "id": f"{symbol}_rsi_short_{datetime.now(timezone.utc).strftime('%H%M')}",
+                "symbol": symbol, "direction": "SHORT", "type": "RSI Overbought",
+                "entry_price": round(current_price, 2),
+                "stop_loss": round(sl, 2), "take_profit": round(tp, 2),
+                "confidence": min(90, int(60 + (rsi - 65) * 2)),
+                "rsi": round(rsi, 1),
+                "regime": regime.get("regime", "UNKNOWN"),
+                "timestamp": datetime.now(timezone.utc).isoformat(),
+            })
+
+        # Signal 2: MACD crossover
+        if macd_hist and isinstance(macd_hist, (int, float)):
+            if macd_hist > 0 and ema_20 and ema_50 and ema_20 > ema_50:
+                sl = current_price - (atr * 2.0) if atr else current_price * 0.97
+                tp = current_price + (atr * 2.5) if atr else current_price * 1.03
+                signals.append({
+                    "id": f"{symbol}_macd_long_{datetime.now(timezone.utc).strftime('%H%M')}",
+                    "symbol": symbol, "direction": "LONG", "type": "MACD Bullish",
+                    "entry_price": round(current_price, 2),
+                    "stop_loss": round(sl, 2), "take_profit": round(tp, 2),
+                    "confidence": 65,
+                    "macd_histogram": round(macd_hist, 4),
+                    "regime": regime.get("regime", "UNKNOWN"),
+                    "timestamp": datetime.now(timezone.utc).isoformat(),
+                })
+            elif macd_hist < 0 and ema_20 and ema_50 and ema_20 < ema_50:
+                sl = current_price + (atr * 2.0) if atr else current_price * 1.03
+                tp = current_price - (atr * 2.5) if atr else current_price * 0.97
+                signals.append({
+                    "id": f"{symbol}_macd_short_{datetime.now(timezone.utc).strftime('%H%M')}",
+                    "symbol": symbol, "direction": "SHORT", "type": "MACD Bearish",
+                    "entry_price": round(current_price, 2),
+                    "stop_loss": round(sl, 2), "take_profit": round(tp, 2),
+                    "confidence": 65,
+                    "macd_histogram": round(macd_hist, 4),
+                    "regime": regime.get("regime", "UNKNOWN"),
+                    "timestamp": datetime.now(timezone.utc).isoformat(),
+                })
+
+        # Signal 3: Bollinger Band touch
+        if bb_lower and current_price and current_price <= bb_lower * 1.005:
+            sl = current_price - (atr * 1.5) if atr else current_price * 0.98
+            tp = bb_upper if bb_upper else current_price * 1.03
+            signals.append({
+                "id": f"{symbol}_bb_long_{datetime.now(timezone.utc).strftime('%H%M')}",
+                "symbol": symbol, "direction": "LONG", "type": "BB Lower Touch",
+                "entry_price": round(current_price, 2),
+                "stop_loss": round(sl, 2), "take_profit": round(tp, 2),
+                "confidence": 60,
+                "regime": regime.get("regime", "UNKNOWN"),
+                "timestamp": datetime.now(timezone.utc).isoformat(),
+            })
+        elif bb_upper and current_price and current_price >= bb_upper * 0.995:
+            sl = current_price + (atr * 1.5) if atr else current_price * 1.02
+            tp = bb_lower if bb_lower else current_price * 0.97
+            signals.append({
+                "id": f"{symbol}_bb_short_{datetime.now(timezone.utc).strftime('%H%M')}",
+                "symbol": symbol, "direction": "SHORT", "type": "BB Upper Touch",
+                "entry_price": round(current_price, 2),
+                "stop_loss": round(sl, 2), "take_profit": round(tp, 2),
+                "confidence": 60,
+                "regime": regime.get("regime", "UNKNOWN"),
+                "timestamp": datetime.now(timezone.utc).isoformat(),
+            })
+
+        return signals
+    except Exception as e:
+        logger.error(f"Signal generation error for {symbol}: {e}")
+        return []
+
+
+
 # Sentiment Endpoints
 @api_router.get("/sentiment/fear-greed")
 async def get_fear_greed():
