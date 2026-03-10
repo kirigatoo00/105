@@ -8807,11 +8807,17 @@ async def get_full_analysis(symbol: str = "BTCUSDT"):
     }
 
 
+_signals_cache = {}
+
 @api_router.get("/analysis/signals/{symbol}")
 async def get_analysis_signals(symbol: str = "BTCUSDT"):
     """Generate trading signals for a symbol based on current indicators."""
+    symbol = symbol.upper()
+    # Cache for 60s to avoid slow repeated calculations
+    cached = _signals_cache.get(symbol)
+    if cached and (datetime.now(timezone.utc) - cached["ts"]).total_seconds() < 60:
+        return cached["data"]
     try:
-        symbol = symbol.upper()
         price_data = await fetch_binance_us_price(symbol)
         candles = await fetch_binance_us_klines(symbol, "1h", 200)
         if not candles or len(candles) < 50:
@@ -8918,6 +8924,7 @@ async def get_analysis_signals(symbol: str = "BTCUSDT"):
                 "timestamp": datetime.now(timezone.utc).isoformat(),
             })
 
+        _signals_cache[symbol] = {"data": signals, "ts": datetime.now(timezone.utc)}
         return signals
     except Exception as e:
         logger.error(f"Signal generation error for {symbol}: {e}")
